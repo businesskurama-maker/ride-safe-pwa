@@ -47,23 +47,26 @@ export function Auth() {
   return (
     <div className="auth">
       <section className="auth-hero">
-        <img src="/icons/logo.png" alt="RIDE-SAFE" className="auth-logo" />
-        <h1>Know they're safe.<br /><em>Every ride, every day.</em></h1>
-        <p>A private circle for your family's live locations, a group chat with one-tap safety messages, and verified trike drivers you can trust.</p>
-        <ul className="auth-points">
-          <li><Icon name="shield" size={18} /> Only your family sees your location</li>
-          <li><Icon name="trike" size={18} /> Drivers verified by DinkyKong</li>
-          <li><Icon name="chat" size={18} /> One-tap "I'm safe" and emergency messages</li>
-        </ul>
-        <small>Created by DinkyKong Suite</small>
+        <div className="auth-hero-inner">
+          <img src="/icons/logo.png" alt="RIDE-SAFE" className="auth-logo" />
+          <span className="kicker">FAMILY LOCATION SAFETY · VERIFIED DRIVERS</span>
+          <h1>Know they're safe.<br /><em>Every ride, every day.</em></h1>
+          <p>One private place for your family's live locations, a group chat with one-tap safety messages, and trike drivers verified by DinkyKong.</p>
+          <ul className="auth-points">
+            <li><span><Icon name="shield" size={20} /></span><div><b>Private by design</b><small>Only your family circle can see your location.</small></div></li>
+            <li><span><Icon name="trike" size={20} /></span><div><b>Verified drivers only</b><small>Licence and trike number checked before a driver can be booked.</small></div></li>
+            <li><span><Icon name="bolt" size={20} /></span><div><b>One tap to say “I'm safe”</b><small>Quick and emergency messages go straight to the family chat.</small></div></li>
+          </ul>
+        </div>
+        <footer className="auth-foot">Created by DinkyKong Suite</footer>
       </section>
 
       <section className="auth-panel">
         <img src="/icons/logo.png" alt="RIDE-SAFE" className="auth-logo-mobile" />
         <div className="card auth-card">
           {mode === 'home' && <>
-            <h2>Welcome</h2>
-            <p className="muted">Sign in or create your account.</p>
+            <h2>Welcome to RIDE-SAFE</h2>
+            <p className="muted">Sign in or create your free account.</p>
             <button className="btn oauth" disabled={busy} onClick={() => oauth('google')}>
               <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.600 20.100H42V20H24v8h11.300C33.700 32.700 29.200 36 24 36c-6.600 0-12-5.400-12-12s5.400-12 12-12c3.100 0 5.800 1.200 8 3l5.700-5.700C34 6.100 29.300 4 24 4 13 4 4 13 4 24s9 20 20 20 20-9 20-20c0-1.300-.100-2.600-.400-3.900Z"/><path fill="#FF3D00" d="m6.300 14.700 6.600 4.800C14.700 15.100 19 12 24 12c3.100 0 5.800 1.200 8 3l5.700-5.700C34 6.100 29.300 4 24 4 16.300 4 9.700 8.300 6.300 14.700Z"/><path fill="#4CAF50" d="M24 44c5.200 0 9.900-2 13.400-5.200l-6.200-5.200C29.200 35.100 26.700 36 24 36c-5.200 0-9.600-3.300-11.300-7.900l-6.500 5C9.500 39.600 16.200 44 24 44Z"/><path fill="#1976D2" d="M43.600 20.100H42V20H24v8h11.300c-.800 2.200-2.200 4.200-4.100 5.600l6.200 5.200C37 39.200 44 34 44 24c0-1.300-.100-2.600-.400-3.900Z"/></svg>
               Continue with Google
@@ -108,6 +111,7 @@ export function Auth() {
           {mode === 'home' && error && <div className="note error" role="alert">{error}</div>}
         </div>
         <p className="fine center">By continuing you agree to our <a href="/privacy.html">Privacy Policy</a>.</p>
+        <p className="fine center auth-foot-mobile">Created by DinkyKong Suite</p>
       </section>
     </div>
   )
