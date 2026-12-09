@@ -15,11 +15,13 @@ export interface MapPerson {
   lat: number; lng: number; accuracy: number | null; updatedAt: string | null
   state: LocState
 }
+export interface MapRoute { coords: [number, number][]; color: string; dashed?: boolean }
 export interface MapPin { id: string; lat: number; lng: number; label: string; kind: 'pickup' | 'dest' | 'place' }
 
 interface Props {
   people: MapPerson[]
   pins?: MapPin[]
+  route?: MapRoute | null
   selectedId?: string | null
   onSelect?: (id: string) => void
   onMapTap?: (lat: number, lng: number) => void
@@ -55,14 +57,14 @@ function pinElement(p: MapPerson, selected: boolean): HTMLDivElement {
   return el
 }
 
-export function MapView({ people, pins = [], selectedId, onSelect, onMapTap, title, emptyHint, now }: Props) {
+export function MapView({ people, pins = [], route = null, selectedId, onSelect, onMapTap, title, emptyHint, now }: Props) {
   const el = useRef<HTMLDivElement>(null)
   const mapRef = useRef<maplibregl.Map | null>(null)
   const markers = useRef<maplibregl.Marker[]>([])
   const fitted = useRef(false)
   const tapRef = useRef(onMapTap); tapRef.current = onMapTap
   const selectRef = useRef(onSelect); selectRef.current = onSelect
-  const dataRef = useRef({ people, pins, selectedId }); dataRef.current = { people, pins, selectedId }
+  const dataRef = useRef({ people, pins, selectedId, route }); dataRef.current = { people, pins, selectedId, route }
   const [ready, setReady] = useState(false)
   const [failed, setFailed] = useState(false)
   const [spread, setSpread] = useState(0)
@@ -83,6 +85,10 @@ export function MapView({ people, pins = [], selectedId, onSelect, onMapTap, tit
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'bottom-right')
     map.on('click', e => tapRef.current?.(e.lngLat.lat, e.lngLat.lng))
     map.on('load', () => {
+      map.addSource('route', { type: 'geojson', data: empty() as never })
+      map.addLayer({ id: 'route-case', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#050B12', 'line-width': 8, 'line-opacity': 0.75 } })
+      map.addLayer({ id: 'route-solid', type: 'line', source: 'route', filter: ['!', ['get', 'dashed']], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': 4.5 } })
+      map.addLayer({ id: 'route-dash', type: 'line', source: 'route', filter: ['get', 'dashed'], paint: { 'line-color': ['get', 'color'], 'line-width': 4, 'line-dasharray': [1.2, 1.4] } })
       map.addSource('acc', { type: 'geojson', data: empty() as never })
       map.addSource('links', { type: 'geojson', data: empty() as never })
       map.addSource('real', { type: 'geojson', data: empty() as never })
@@ -99,13 +105,14 @@ export function MapView({ people, pins = [], selectedId, onSelect, onMapTap, tit
   }, [])
 
   // Everything that affects drawing, so we only redraw when something changed.
-  const signature = JSON.stringify([people.map(p => [p.id, p.lat, p.lng, p.accuracy, p.state, p.updatedAt, p.name, p.avatarUrl?.length, p.kind]), pins, selectedId, Math.floor(now / 30000)])
+  const signature = JSON.stringify([route ? [route.coords.length, route.coords[0], route.coords[route.coords.length - 1], route.color, route.dashed] : null, people.map(p => [p.id, p.lat, p.lng, p.accuracy, p.state, p.updatedAt, p.name, p.avatarUrl?.length, p.kind]), pins, selectedId, Math.floor(now / 30000)])
 
   useEffect(() => {
     const map = mapRef.current
     if (!map || !ready) return
     const draw = () => {
-      const { people, pins, selectedId } = dataRef.current
+      const { people, pins, selectedId, route } = dataRef.current
+      ;(map.getSource('route') as maplibregl.GeoJSONSource | undefined)?.setData({ type: 'FeatureCollection', features: route && route.coords.length > 1 ? [{ type: 'Feature', properties: { color: route.color, dashed: !!route.dashed }, geometry: { type: 'LineString', coordinates: route.coords } }] : [] } as never)
       const box = map.getContainer()
       // Overlap is a screen-space property, so it is measured in pixels of the tilted view.
       const { positions, members } = spreadOverlappingPins(
@@ -154,7 +161,7 @@ export function MapView({ people, pins = [], selectedId, onSelect, onMapTap, tit
     }
     draw()
     map.on('zoomend', draw); map.on('dragend', draw)
-    if (!fitted.current && people.length) { fitted.current = true; fit(false) }
+    if (!fitted.current && people.length + pins.length) { fitted.current = true; fit(false) }
     return () => { map.off('zoomend', draw); map.off('dragend', draw) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [signature, ready])
@@ -180,8 +187,8 @@ export function MapView({ people, pins = [], selectedId, onSelect, onMapTap, tit
       {spread > 0 && <div className="map-chip top-right" role="status">{spread} at the same spot · shown apart</div>}
       {failed
         ? <div className="map-empty"><Icon name="alert" size={26} /><b>The map cannot be drawn on this device</b><span>This browser does not support the map graphics. Your family list and chat still work.</span></div>
-        : people.length > 0
-          ? <button className="map-btn" onClick={() => fit()}><Icon name="fit" size={16} /> Fit Family</button>
+        : people.length + pins.length > 0
+          ? <button className="map-btn" onClick={() => fit()}><Icon name="fit" size={16} /> Fit</button>
           : <div className="map-empty"><Icon name="pin" size={26} /><b>No shared locations yet</b><span>{emptyHint}</span></div>}
     </div>
   )

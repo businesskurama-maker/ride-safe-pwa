@@ -149,7 +149,7 @@ do $$ begin
   assert (select count(*) from public.list_drivers()) = 0, 'pending driver is not listed';
   assert (select count(*) from public.driver_profiles) = 0, 'driver documents invisible to riders';
   assert (select count(*) from storage.objects) = 0, 'driver files invisible to riders';
-  assert t.fails(format($q$select public.request_trip(%L, 11.2,125.0,'Here', 11.3,125.1,'School')$q$, t.uid('drv'))), 'cannot book unverified driver';
+  assert t.fails(format($q$select public.create_booking(%L, 11.2,125.0,'Here', 11.3,125.1,'School')$q$, t.uid('drv'))), 'cannot book unverified driver';
 end $$;
 reset role;
 do $$ begin
@@ -161,7 +161,7 @@ set role authenticated; select t.login('drv');
 do $$ begin
   perform public.set_driver_online(true);
   perform public.publish_location(11.25, 125.01, 15);
-  assert t.fails(format($q$select public.request_trip(%L, 11.2,125.0,'Here', 11.3,125.1,'School')$q$, auth.uid())), 'drivers cannot book';
+  assert t.fails(format($q$select public.create_booking(%L, 11.2,125.0,'Here', 11.3,125.1,'School')$q$, auth.uid())), 'drivers cannot book';
 end $$;
 
 select t.login('pax');
@@ -178,9 +178,9 @@ end $$;
 -- Child books; family watches the trip
 select t.login('kid');
 do $$ declare v uuid; begin
-  v := public.request_trip(t.uid('drv'), 11.24,125.0,'Current location', 11.3,125.1,'School');
+  v := public.create_booking(t.uid('drv'), 11.24,125.0,'Current location', 11.3,125.1,'School', 35);
   insert into t.vals values ('trip', v::text);
-  assert t.fails(format($q$select public.request_trip(%L, 11.2,125.0,'Here', 11.3,125.1,'Home')$q$, t.uid('drv'))), 'one active booking per rider';
+  assert t.fails(format($q$select public.create_booking(%L, 11.2,125.0,'Here', 11.3,125.1,'Home')$q$, t.uid('drv'))), 'one active booking per rider';
   perform public.send_trip_message(v, 'How much to school?');
 end $$;
 
@@ -188,6 +188,7 @@ select t.login('drv');
 do $$ declare v uuid := (select val::uuid from t.vals where name='trip'); begin
   assert (select count(*) from public.locations where user_id = t.uid('kid')) = 0, 'driver cannot see rider before accepting';
   perform public.respond_trip(v, true);
+  assert (select fare = 35 and fare_confirmed from public.trips where id = v), 'accepting agrees to the proposed fare';
   assert (select count(*) from public.locations where user_id = t.uid('kid')) = 1, 'driver sees rider during trip';
   assert (select count(*) from public.locations where user_id = t.uid('pa')) = 0, 'driver never sees rider''s family';
   assert (select count(*) from public.family_messages) = 0, 'driver cannot read family chat';
@@ -202,7 +203,7 @@ do $$ declare v uuid := (select val::uuid from t.vals where name='trip'); begin
   assert (select count(*) from public.trip_messages) = 0, 'outsider cannot read trip chat';
   assert t.fails(format($q$select public.send_trip_message(%L,'hi')$q$, v)), 'outsider cannot write trip chat';
   assert t.fails(format('select public.start_trip(%L)', v)), 'outsider cannot start trip';
-  assert t.fails(format($q$select public.request_trip(%L, 11.2,125.0,'Here', 11.3,125.1,'Mall')$q$, t.uid('drv'))), 'busy driver cannot be double-booked';
+  assert t.fails(format($q$select public.create_booking(%L, 11.2,125.0,'Here', 11.3,125.1,'Mall')$q$, t.uid('drv'))), 'busy driver cannot be double-booked';
   assert (select busy from public.list_drivers()), 'driver shown as busy';
 end $$;
 
@@ -212,7 +213,7 @@ do $$ declare v uuid := (select val::uuid from t.vals where name='trip'); begin
   assert (select count(*) from public.trip_messages) = 2, 'parent can read booking chat';
   assert (select count(*) from public.locations where user_id = t.uid('drv')) = 1, 'parent sees driver position';
   assert t.fails(format($q$select public.send_trip_message(%L,'hi')$q$, v)), 'parent reads but does not write trip chat';
-  assert (select count(*) from public.family_messages where kind='system' and body like '%requested a ride%trike no. T-123%') = 1, 'family notified of booking with trike number';
+  assert (select count(*) from public.family_messages where kind='system' and body like '%booked a ride%(no. T-123)%') = 1, 'family notified of booking with trike number';
 end $$;
 
 select t.login('kid');
@@ -243,6 +244,48 @@ do $$ begin
 end $$;
 select t.login('pb');
 do $$ begin assert (select count(*) from public.list_drivers()) = 0, 'unrelated users do not see offline drivers'; end $$;
+
+-- Open bookings: any verified online driver may take one
+select t.login('drv'); do $$ begin perform public.set_driver_online(true); perform public.publish_location(11.25,125.01,15); end $$;
+select t.login('pax');
+do $$ declare v uuid; begin
+  assert t.fails($q$select public.create_booking(null, 11.2,125.0,'Here', null,null,'Mall')$q$), 'destination point required';
+  v := public.create_booking(null, 11.2,125.0,'Plaza', 11.21,125.02,'Mall', 60, 'two bags');
+  insert into t.vals values ('open', v::text);
+  assert (select driver_id is null and fare = 60 and not fare_confirmed from public.trips where id = v), 'open booking with proposed fare';
+end $$;
+select t.login('pb');
+do $$ begin
+  assert (select count(*) from public.trips) = 0, 'non-drivers cannot see open bookings';
+  assert t.fails(format('select public.accept_booking(%L)', (select val from t.vals where name='open'))), 'non-drivers cannot accept';
+end $$;
+select t.login('pax');
+do $$ begin assert t.fails(format('select public.accept_booking(%L)', (select val from t.vals where name='open'))), 'rider cannot accept own booking'; end $$;
+select t.login('drv');
+do $$ declare v uuid := (select val::uuid from t.vals where name='open'); begin
+  assert (select count(*) from public.trips where id = v) = 1, 'online driver sees the open booking';
+  assert (select count(*) from public.profiles where id = t.uid('pax')) = 1, 'and the rider name';
+  assert (select count(*) from public.locations where user_id = t.uid('pax')) = 0, 'but not the rider live position before accepting';
+  perform public.accept_booking(v);
+  assert (select driver_id = auth.uid() and status = 'accepted' and fare_confirmed from public.trips where id = v), 'booking assigned + fare agreed';
+  assert t.fails(format('select public.accept_booking(%L)', v)), 'cannot accept twice';
+  perform public.start_trip(v); perform public.complete_trip(v);
+  perform public.set_driver_online(false);
+  assert (select count(*) from public.trips where driver_id is null) = 0, 'offline driver sees no open bookings';
+end $$;
+
+-- Changing role from Settings
+select t.login('pax');
+do $$ begin
+  perform public.change_my_role('driver');
+  assert (select role from public.profiles where id = auth.uid()) = 'driver', 'passenger can become a driver';
+  assert t.fails('select public.set_driver_online(true)'), 'but is not verified by switching role';
+  assert t.fails($q$select public.change_my_role('child')$q$), 'cannot switch to child';
+  perform public.change_my_role('passenger');
+end $$;
+select t.login('kid'); do $$ begin assert t.fails($q$select public.change_my_role('parent')$q$), 'child cannot change role'; end $$;
+select t.login('sis'); do $$ begin assert t.fails($q$select public.change_my_role('driver')$q$), 'family member cannot change role'; end $$;
+select t.login('pa'); do $$ begin assert t.fails($q$select public.change_my_role('passenger')$q$), 'family owner cannot change role'; end $$;
 
 -- Parent removes the child
 select t.login('pa');

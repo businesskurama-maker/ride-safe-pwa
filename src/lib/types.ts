@@ -29,9 +29,9 @@ export interface DriverCard {
 }
 export type TripStatus = 'requested' | 'accepted' | 'in_progress' | 'completed' | 'declined' | 'cancelled' | 'expired'
 export interface Trip {
-  id: string; rider_id: string; driver_id: string; status: TripStatus
+  id: string; rider_id: string; driver_id: string | null; status: TripStatus
   pickup_lat: number; pickup_lng: number; pickup_label: string
-  dest_lat: number | null; dest_lng: number | null; dest_label: string; note: string | null
+  dest_lat: number; dest_lng: number; dest_label: string; note: string | null
   fare: number | null; fare_set_by: string | null; fare_confirmed: boolean; arrived_confirmed: boolean
   created_at: string; accepted_at: string | null; started_at: string | null; ended_at: string | null
 }

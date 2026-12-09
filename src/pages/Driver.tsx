@@ -3,15 +3,18 @@ import type { AppData } from '../data'
 import type { GeoShare } from '../hooks'
 import { resizeImage, rpc, supabase } from '../lib/supabase'
 import { vehicleName, vehicleNoLabel } from '../lib/roles'
+import { tripEnds, useRoute } from '../lib/route'
+import { distanceM, fmtDistance, peso, timeAgo } from '../lib/util'
+import { Avatar } from '../components/Avatar'
 import { Icon } from '../components/Icons'
 import { MapView, type MapPin } from '../components/MapView'
-import { mapPeople, useAction, useToast } from '../components/ui'
+import { MapPage, mapPeople, useAction, useToast } from '../components/ui'
 import { TripPanel } from './TripPanel'
 
 const DOCS = [
-  { key: 'license', title: "Driver's licence", hint: 'A clear photo of the front of your licence.' },
-  { key: 'selfie_license', title: 'Selfie holding your licence', hint: 'Your face and the licence in the same photo.' },
-  { key: 'selfie_trike', title: 'Selfie with your police or plate number', hint: 'Your face and the number on your trike or motorcycle.' },
+  { key: 'license', title: "Driver's licence", hint: 'Clear photo of the front.' },
+  { key: 'selfie_license', title: 'Selfie with licence', hint: 'Face and licence together.' },
+  { key: 'selfie_trike', title: 'Selfie with police / plate number', hint: 'Face and the number on your vehicle.' },
 ] as const
 type DocKey = typeof DOCS[number]['key']
 
@@ -22,6 +25,7 @@ function Verification({ data }: { data: AppData }) {
   const [files, setFiles] = useState<Partial<Record<DocKey, File>>>({})
   const [trike, setTrike] = useState(dp?.trike_police_number ?? ''); const [phone, setPhone] = useState(dp?.phone ?? ''); const [vehicle, setVehicle] = useState(dp?.vehicle_desc ?? '')
   const [consent, setConsent] = useState(false); const [busy, setBusy] = useState(false); const [step, setStep] = useState('')
+  const [part, setPart] = useState<1 | 2>(1)
 
   async function submit(e: FormEvent) {
     e.preventDefault()
@@ -47,89 +51,135 @@ function Verification({ data }: { data: AppData }) {
   }
 
   if (dp?.status === 'pending') return (
-    <div className="page narrow"><div className="card empty-card">
+    <div className="page center-page"><div className="card empty-card">
       <Icon name="clock" size={30} /><h2>Verification in review</h2>
       <p className="muted">Your documents were sent to the DinkyKong owner. You can go online and receive bookings as soon as you are approved. This page updates by itself.</p>
       <dl className="kv"><dt>Vehicle</dt><dd>{vehicleName(dp.vehicle_type)}</dd><dt>{vehicleNoLabel(dp.vehicle_type)}</dt><dd>{dp.trike_police_number}</dd><dt>Mobile</dt><dd>{dp.phone}</dd></dl>
     </div></div>
   )
   if (dp?.status === 'suspended') return (
-    <div className="page narrow"><div className="card empty-card">
+    <div className="page center-page"><div className="card empty-card">
       <Icon name="alert" size={30} /><h2>Account suspended</h2>
       <p className="muted">{dp.rejection_reason ?? 'Your driver account was suspended by DinkyKong.'} Contact dinkykongsupport@gmail.com.</p>
     </div></div>
   )
   return (
-    <div className="page narrow">
-      <form className="card" onSubmit={submit}>
-        <span className="kicker">DRIVER VERIFICATION</span>
-        <h1>Become a verified driver</h1>
-        <p className="muted">Riders can only book drivers verified by DinkyKong. Upload the three photos below.</p>
+    <div className="page center-page">
+      <form className="card verify-card" data-part={part} onSubmit={submit}>
+        <div><span className="kicker">DRIVER VERIFICATION <span className="part-no">· STEP {part} OF 2</span></span><h1>Become a verified driver</h1></div>
         {dp?.status === 'rejected' && <div className="note error" role="alert"><b>Not approved:</b> {dp.rejection_reason} Please correct this and send again.</div>}
-        <span className="label">What do you drive?</span>
-        <div className="choice-grid">
-          <button type="button" className={vtype === 'trike' ? 'on' : ''} aria-pressed={vtype === 'trike'} onClick={() => setVtype('trike')}>Trike</button>
-          <button type="button" className={vtype === 'motorcycle' ? 'on' : ''} aria-pressed={vtype === 'motorcycle'} onClick={() => setVtype('motorcycle')}>Single motorcycle</button>
+        <div className="verify-grid">
+          <div className="verify-col">
+            <span className="label">What do you drive?</span>
+            <div className="choice-grid">
+              <button type="button" className={vtype === 'trike' ? 'on' : ''} aria-pressed={vtype === 'trike'} onClick={() => setVtype('trike')}>Trike</button>
+              <button type="button" className={vtype === 'motorcycle' ? 'on' : ''} aria-pressed={vtype === 'motorcycle'} onClick={() => setVtype('motorcycle')}>Single motorcycle</button>
+            </div>
+            <label>{vtype === 'trike' ? 'Trike police number' : 'Motorcycle plate number'}<input required maxLength={20} value={trike} onChange={e => setTrike(e.target.value)} /></label>
+            <label>Mobile number<input required type="tel" minLength={7} maxLength={20} value={phone} onChange={e => setPhone(e.target.value)} placeholder="09XX XXX XXXX" /></label>
+            <label>Vehicle description (optional)<input maxLength={80} value={vehicle} onChange={e => setVehicle(e.target.value)} placeholder="e.g. Blue Honda TMX" /></label>
+          </div>
+          <div className="verify-col">
+            <span className="label">Three photos</span>
+            <div className="doc-grid">
+              {DOCS.map(d => (
+                <label key={d.key} className={`doc-card ${files[d.key] ? 'done' : ''}`}>
+                  <Icon name={files[d.key] ? 'check' : 'camera'} size={20} />
+                  <b>{d.title}</b><small>{files[d.key]?.name ?? d.hint}</small>
+                  <input type="file" accept="image/*" capture={d.key === 'license' ? 'environment' : 'user'} hidden onChange={e => setFiles(f => ({ ...f, [d.key]: e.target.files?.[0] }))} />
+                </label>
+              ))}
+            </div>
+            <div className="note"><Icon name="shield" size={16} /><span><b>Your identification is kept in the utmost confidentiality.</b> Used for security purposes only, to confirm a legitimate driver. Only you and the DinkyKong owner can open it; riders never see it; it is deleted if you are rejected or removed.</span></div>
+          </div>
         </div>
-        <div className="doc-grid">
-          {DOCS.map(d => (
-            <label key={d.key} className={`doc-card ${files[d.key] ? 'done' : ''}`}>
-              <Icon name={files[d.key] ? 'check' : 'camera'} size={22} />
-              <b>{d.title}</b><small>{files[d.key]?.name ?? d.hint}</small>
-              <input type="file" accept="image/*" capture={d.key === 'license' ? 'environment' : 'user'} hidden onChange={e => setFiles(f => ({ ...f, [d.key]: e.target.files?.[0] }))} />
-            </label>
-          ))}
-        </div>
-        <label>{vtype === 'trike' ? 'Trike police number' : 'Motorcycle plate number'}<input required maxLength={20} value={trike} onChange={e => setTrike(e.target.value)} placeholder={vtype === 'trike' ? 'Number painted on your trike' : 'Plate number of your motorcycle'} /></label>
-        <label>Mobile number<input required type="tel" minLength={7} maxLength={20} value={phone} onChange={e => setPhone(e.target.value)} placeholder="09XX XXX XXXX" /></label>
-        <label>Vehicle description (optional)<input maxLength={80} value={vehicle} onChange={e => setVehicle(e.target.value)} placeholder="e.g. Blue Honda TMX with white sidecar" /></label>
-        <div className="note"><Icon name="shield" size={18} /><span><b>Your identification is kept in the utmost confidentiality.</b> These photos are used for security purposes only, to confirm you are a legitimate driver. They are stored privately, can be opened only by you and the DinkyKong owner, are never shown to riders, and are deleted if your application is rejected or your account is removed.</span></div>
-        <label className="check"><input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)} /><span>I agree to DinkyKong reviewing these photos to verify me as a driver.</span></label>
-        <button className="btn primary" disabled={busy || !consent}>{busy ? step || 'Please wait…' : 'Send for verification'}</button>
+        <button type="button" className="btn primary part-next" disabled={!trike.trim() || phone.trim().length < 7} onClick={() => setPart(2)}>Next: add photos</button>
+        <label className="check part-2"><input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)} /><span>I agree to DinkyKong reviewing these photos to verify me as a driver.</span></label>
+        <div className="row part-2"><button type="button" className="btn ghost part-back" onClick={() => setPart(1)}>Back</button>
+          <button className="btn primary" disabled={busy || !consent}>{busy ? step || 'Please wait…' : 'Send for verification'}</button></div>
       </form>
     </div>
   )
 }
 
-/** Driver console: go online, answer requests, run the trip. */
+/** Driver console: go online, see available bookings and fare offers, accept one, run the trip. */
 export function DriverPage({ data, geo, now }: { data: AppData; geo: GeoShare; now: number }) {
   const { busy, run } = useAction()
   const me = data.profile!, dp = data.driverProfile
-  if (!dp || dp.status !== 'verified') return <Verification data={data} />
+  const [focusId, setFocusId] = useState<string | null>(null)
+  const verified = dp?.status === 'verified'
 
-  const mine = data.trips.filter(t => t.driver_id === me.id)
-  const current = mine.find(t => ['accepted', 'in_progress'].includes(t.status))
-  const requests = mine.filter(t => t.status === 'requested' && now - new Date(t.created_at).getTime() < 10 * 60_000)
-  const focus = current ?? requests[0]
+  const current = data.trips.find(t => t.driver_id === me.id && ['accepted', 'in_progress'].includes(t.status))
+  const here = geo.fix
+  const offers = data.trips
+    .filter(t => t.status === 'requested' && t.rider_id !== me.id && (t.driver_id === me.id || t.driver_id === null) && now - new Date(t.created_at).getTime() < 20 * 60_000)
+    .map(t => ({ t, dist: here ? distanceM({ lat: here.lat, lng: here.lng }, { lat: t.pickup_lat, lng: t.pickup_lng }) : null }))
+    .sort((a, b) => Number(b.t.driver_id === me.id) - Number(a.t.driver_id === me.id) || (a.dist ?? 1e12) - (b.dist ?? 1e12))
+  const focus = current ?? offers.find(o => o.t.id === focusId)?.t ?? offers[0]?.t
+  const ends = tripEnds(focus, data)
+  const line = useRoute(ends.from, ends.to)
+
+  if (!dp || !verified) return <Verification data={data} />
+
   const pins: MapPin[] = focus ? [
     { id: 'pickup', kind: 'pickup', lat: focus.pickup_lat, lng: focus.pickup_lng, label: focus.pickup_label },
-    ...(focus.dest_lat != null && focus.dest_lng != null ? [{ id: 'dest', kind: 'dest' as const, lat: focus.dest_lat, lng: focus.dest_lng, label: focus.dest_label }] : []),
+    { id: 'dest', kind: 'dest', lat: focus.dest_lat, lng: focus.dest_lng, label: focus.dest_label },
   ] : []
   const goOnline = () => run(async () => { await rpc('set_driver_online', { p_online: true }); geo.start(); await data.reload() }, 'You are online')
   const goOffline = () => run(async () => { await geo.stop(false); await rpc('set_driver_online', { p_online: false }); await data.reload() }, 'You are offline')
+  const accept = (id: string) => run(async () => { await rpc('accept_booking', { p_trip: id }); await data.reload() }, 'Booking accepted')
+  const decline = (id: string) => run(async () => { await rpc('respond_trip', { p_trip: id, p_accept: false }); await data.reload() }, 'Offer declined')
+
+  const map = (
+    <MapView people={mapPeople(data, now, { drivers: false })} pins={pins} now={now}
+      route={line ? { coords: line.coords, color: ends.leg === 'pickup' ? '#19B5FE' : '#FF8A1F', dashed: !line.road || ends.leg === 'preview' } : null}
+      title={dp.is_online ? (current ? 'Your trip' : `${offers.length} booking${offers.length === 1 ? '' : 's'} available`) : 'You are offline'}
+      emptyHint="Go online and allow location so riders can find you." />
+  )
 
   return (
-    <div className="page map-page">
-      <div className="map-col">
-        <MapView people={mapPeople(data, now, { drivers: false })} pins={pins} now={now}
-          title={dp.is_online ? 'You are online' : 'You are offline'} emptyHint="Go online and allow location so riders can find you." />
+    <MapPage map={map} sheetTitle={current ? 'Your trip' : 'Bookings'} sheetBadge={current ? undefined : String(offers.length)}>
+      <div className={`card share-card ${dp.is_online ? 'on' : ''}`}>
+        <span className="share-icon orange"><Icon name="trike" /></span>
+        <div className="share-text"><b>{dp.is_online ? 'Online' : 'Offline'}</b>
+          <small>{dp.is_online ? geo.message || 'Keep this app open so your position stays live.' : 'Go online to see bookings and appear on the riders’ map.'}</small></div>
+        {dp.is_online
+          ? <button className="btn ghost small" disabled={busy || !!current} onClick={goOffline}>Go offline</button>
+          : <button className="btn primary small" disabled={busy} onClick={goOnline}>Go online</button>}
       </div>
-      <aside className="side-col">
-        <div className={`card share-card ${dp.is_online ? 'on' : ''}`}>
-          <span className="share-icon orange"><Icon name="trike" /></span>
-          <div className="share-text"><b>{dp.is_online ? 'Online · riders can book you' : 'Offline'}</b>
-            <small>{dp.is_online ? geo.message || 'Keep this app open so your position stays live.' : 'Go online to appear on the riders’ map.'}</small></div>
-          {dp.is_online
-            ? <button className="btn ghost small" disabled={busy || !!current} onClick={goOffline}>Go offline</button>
-            : <button className="btn primary small" disabled={busy} onClick={goOnline}>Go online</button>}
-        </div>
-        {dp.is_online && geo.status !== 'sharing' && <div className="note error">{geo.message || 'Your location is not being shared.'} <button className="link inline" onClick={geo.start}>Allow location</button></div>}
+      {dp.is_online && geo.status !== 'sharing' && <div className="note error">{geo.message || 'Your location is not being shared.'} <button className="link inline" onClick={geo.start}>Allow location</button></div>}
 
-        {current && <TripPanel trip={current} data={data} view="driver" />}
-        {!current && requests.map(t => <TripPanel key={t.id} trip={t} data={data} view="driver" />)}
-        {!current && !requests.length && <div className="card empty-card small"><Icon name="clock" size={24} /><b>{dp.is_online ? 'Waiting for ride requests' : 'You will not receive requests while offline'}</b>
-          <small className="muted">{vehicleName(dp.vehicle_type)} · {vehicleNoLabel(dp.vehicle_type)} {dp.trike_police_number} · {dp.rating_count ? `★ ${Number(dp.rating_avg).toFixed(1)} from ${dp.rating_count} rating${dp.rating_count === 1 ? '' : 's'}` : 'No ratings yet'}</small></div>}
-      </aside>
-    </div>
+      {current && <TripPanel trip={current} data={data} view="driver" line={line} />}
+
+      {!current && dp.is_online && <section className="card">
+        <header><h3>Available bookings</h3><span className="count">{offers.length}</span></header>
+        {!offers.length && <p className="muted">No bookings right now. New bookings and fare offers from passengers, children and parents appear here.</p>}
+        <div className="offer-list">
+          {offers.map(({ t, dist }) => {
+            const rider = data.people[t.rider_id], direct = t.driver_id === me.id
+            return (
+              <div key={t.id} className={`offer ${focus?.id === t.id ? 'on' : ''} ${direct ? 'direct' : ''}`} onClick={() => setFocusId(t.id)}>
+                <div className="offer-top">
+                  <Avatar name={rider?.full_name} url={rider?.avatar_url} size={32} />
+                  <div className="stop-main"><b>{rider?.full_name ?? 'Rider'}{direct && <span className="tag ok">Offered to you</span>}</b>
+                    <small>{timeAgo(t.created_at, now)}{dist != null ? ` · pickup ${fmtDistance(dist)} away` : ''}</small></div>
+                  <b className="offer-fare">{t.fare != null ? peso(t.fare) : 'Fare?'}</b>
+                </div>
+                <div className="offer-route"><span className="dot a">A</span><span>{t.pickup_label}</span><Icon name="chevron" size={14} /><span className="dot b">B</span><span>{t.dest_label}</span></div>
+                {t.note && <small className="muted">“{t.note}”</small>}
+                <div className="row">
+                  {direct && <button className="btn ghost small" disabled={busy} onClick={e => { e.stopPropagation(); decline(t.id) }}>Decline</button>}
+                  <button className="btn primary small" disabled={busy} onClick={e => { e.stopPropagation(); accept(t.id) }}><Icon name="check" size={15} />Accept{t.fare != null ? ` for ${peso(t.fare)}` : ''}</button>
+                </div>
+              </div>
+            )
+          })}
+        </div>
+        <p className="fine">Accepting agrees to the rider's fare offer. You can discuss it in the booking chat before starting.</p>
+      </section>}
+
+      {!current && !dp.is_online && <div className="card empty-card small"><Icon name="clock" size={22} /><b>You will not see bookings while offline</b>
+        <small className="muted">{vehicleName(dp.vehicle_type)} · {vehicleNoLabel(dp.vehicle_type)} {dp.trike_police_number} · {dp.rating_count ? `★ ${Number(dp.rating_avg).toFixed(1)} (${dp.rating_count})` : 'No ratings yet'}</small></div>}
+    </MapPage>
   )
 }

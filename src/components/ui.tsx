@@ -59,6 +59,27 @@ export function useAction() {
   return { busy, run }
 }
 
+// ── Page layouts ──────────────────────────────────────────────────────────
+/** Map fills the screen. The side panel sits beside it on wide screens and becomes a pull-up sheet on phones. */
+export function MapPage({ map, children, sheetTitle, sheetBadge }: { map: ReactNode; children: ReactNode; sheetTitle: string; sheetBadge?: string }) {
+  const [open, setOpen] = useState(true)
+  return (
+    <div className={`map-page ${open ? 'sheet-open' : 'sheet-closed'}`}>
+      <div className="map-col">{map}</div>
+      <aside className="side-col">
+        <button className="sheet-handle" onClick={() => setOpen(o => !o)} aria-expanded={open}>
+          <i /><b>{sheetTitle}</b>{sheetBadge && <span className="count">{sheetBadge}</span>}<Icon name="chevron" size={18} />
+        </button>
+        <div className="side-scroll">{children}</div>
+      </aside>
+    </div>
+  )
+}
+
+export function Tabs<T extends string>({ value, onChange, items }: { value: T; onChange: (v: T) => void; items: { id: T; label: string }[] }) {
+  return <div className="seg tabs" role="tablist">{items.map(i => <button key={i.id} role="tab" aria-selected={value === i.id} className={value === i.id ? 'on' : ''} onClick={() => onChange(i.id)}>{i.label}</button>)}</div>
+}
+
 // ── Location sharing control ──────────────────────────────────────────────
 export function SharingCard({ geo, canStop, onStop }: { geo: GeoShare; canStop: boolean; onStop: () => void }) {
   const on = geo.status === 'sharing' || geo.status === 'starting' || geo.status === 'unavailable'
@@ -110,7 +131,7 @@ export function mapPeople(data: AppData, now: number, opts: { drivers: boolean }
     add({ id: me.id, name: me.full_name, subtitle: 'You', avatarUrl: me.avatar_url, kind: pinKindForRole(me.role) })
   for (const t of data.trips.filter(t => ACTIVE_TRIP.includes(t.status))) {
     const d = data.people[t.driver_id], r = data.people[t.rider_id]
-    if (d && t.driver_id !== me.id) add({ id: d.id, name: d.full_name, subtitle: `Verified driver · ride for ${r?.full_name ?? 'rider'}`, avatarUrl: d.avatar_url, kind: driverKind(d.id) })
+    if (d && t.driver_id && t.driver_id !== me.id) add({ id: d.id, name: d.full_name, subtitle: `Verified driver · ride for ${r?.full_name ?? 'rider'}`, avatarUrl: d.avatar_url, kind: driverKind(d.id) })
     if (r && t.driver_id === me.id) add({ id: r.id, name: r.full_name, subtitle: 'Your rider', avatarUrl: r.avatar_url, kind: pinKindForRole(r.role) })
   }
   if (me.role === 'driver') add({ id: me.id, name: me.full_name, subtitle: 'You', avatarUrl: me.avatar_url, kind: pinKindForRole('driver', data.driverProfile?.vehicle_type) })

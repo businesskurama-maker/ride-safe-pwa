@@ -46,14 +46,16 @@ export function FamilyPage({ data, now, onLocate }: { data: AppData; now: number
   }
 
   return (
-    <div className="page">
+    <div className="page family-page">
       <div className="page-head">
         <div><span className="kicker">PRIVATE FAMILY CIRCLE</span><h1>{family.name}</h1>
           <p className="muted">{circle.length} linked {circle.length === 1 ? 'person' : 'people'} · joined by pairing code only</p></div>
         {isOwner && <button className="btn primary" onClick={() => setAdding(true)}><Icon name="plus" size={18} />Add Family Member</button>}
       </div>
 
-      <section className="card">
+      <div className="family-grid">
+      <section className="card fill-card">
+        <header><h3>Members</h3><span className="count">{circle.length}</span></header>
         <div className="directory">
           {circle.map(c => (
             <div className="dir-row" key={c.member.user_id}>
@@ -76,16 +78,16 @@ export function FamilyPage({ data, now, onLocate }: { data: AppData; now: number
         </div>
       </section>
 
-      {isOwner && <section className="card">
-        <h3>Pairing codes waiting to be used</h3>
+      {isOwner && <section className="card fill-card">
+        <header><h3>Pairing codes waiting</h3><span className="count">{pending.length}</span></header>
         {!pending.length && <p className="muted">No unused codes. Tap <b>Add Family Member</b> to create one.</p>}
-        {pending.map(c => (
-          <div className="dir-row" key={c.id}>
+        <div className="directory">{pending.map(c => (
+          <div className="dir-row code-row" key={c.id}>
             <span className="code-chip">••••-{c.code_hint}</span>
             <div className="dir-main"><b>{c.member_name}</b><small>{RELATION_LABEL[c.relation]} · expires {new Date(c.expires_at).toLocaleDateString('en-PH', { month: 'short', day: 'numeric' })}</small></div>
             <button className="icon-btn danger" disabled={busy} aria-label="Delete this code" onClick={() => run(async () => { await rpc('delete_pairing_code', { p_id: c.id }); await data.reload() }, 'Code deleted')}><Icon name="trash" size={18} /></button>
           </div>
-        ))}
+        ))}</div>
         <p className="fine">For safety a code is shown only once, when you create it. If it was lost, delete it and create a new one.</p>
       </section>}
 
@@ -94,6 +96,7 @@ export function FamilyPage({ data, now, onLocate }: { data: AppData; now: number
         <p className="muted">Your family will stop seeing your location and you will lose access to the family chat.</p>
         <button className="btn ghost danger" disabled={busy} onClick={() => { if (window.confirm('Leave this family circle?')) run(async () => { await rpc('leave_family'); await data.reload() }) }}>Leave family circle</button>
       </section>}
+      </div>
 
       {adding && <Modal title="Add Family Member" onClose={() => setAdding(false)}>
         <form onSubmit={createCode}>

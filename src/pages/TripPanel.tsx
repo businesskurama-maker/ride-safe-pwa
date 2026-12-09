@@ -4,6 +4,8 @@ import { rpc, supabase } from '../lib/supabase'
 import type { Trip, TripMessage } from '../lib/types'
 import { clock, peso } from '../lib/util'
 import { PIN, pinKindForRole, vehicleName, vehicleNoLabel } from '../lib/roles'
+import type { RouteLine } from '../lib/route'
+import { fmtDistance } from '../lib/util'
 import { Avatar } from '../components/Avatar'
 import { Icon } from '../components/Icons'
 import { Modal, useAction, useToast } from '../components/ui'
@@ -15,11 +17,12 @@ const STATUS_TEXT: Record<Trip['status'], string> = {
 const REASONS = ['Unsafe driving', 'Overcharging', 'Rude or threatening behaviour', 'Did not follow the route', 'Not the verified driver', 'Other']
 
 /** One booking: status, people, fare agreed in chat, booking chat and the actions allowed for this viewer. */
-export function TripPanel({ trip, data, view }: { trip: Trip; data: AppData; view: 'rider' | 'driver' | 'family' }) {
+export function TripPanel({ trip, data, view, line }: { trip: Trip; data: AppData; view: 'rider' | 'driver' | 'family'; line?: RouteLine | null }) {
   const toast = useToast()
   const { busy, run } = useAction()
   const me = data.profile!
-  const rider = data.people[trip.rider_id], driver = data.people[trip.driver_id]
+  const rider = data.people[trip.rider_id], driver = trip.driver_id ? data.people[trip.driver_id] : undefined
+  const waiting = trip.status === 'requested' && !trip.driver_id
   const card = data.drivers.find(d => d.user_id === trip.driver_id)
   const [messages, setMessages] = useState<TripMessage[]>([])
   const [draft, setDraft] = useState(''); const [fare, setFare] = useState('')
@@ -27,7 +30,7 @@ export function TripPanel({ trip, data, view }: { trip: Trip; data: AppData; vie
   const [reporting, setReporting] = useState(false); const [reason, setReason] = useState(REASONS[0]); const [details, setDetails] = useState('')
   const end = useRef<HTMLDivElement>(null)
   const open = ['requested', 'accepted', 'in_progress'].includes(trip.status)
-  const canChat = open && view !== 'family'
+  const canChat = open && view !== 'family' && !!trip.driver_id
 
   const fetchMessages = useCallback(async () => {
     const { data: rows } = await supabase.from('trip_messages').select('*').eq('trip_id', trip.id).order('created_at')
@@ -62,12 +65,12 @@ export function TripPanel({ trip, data, view }: { trip: Trip; data: AppData; vie
   return (
     <section className={`card trip-panel ${trip.status}`}>
       <header className="trip-head">
-        <span className={`trip-status ${trip.status}`}><i />{STATUS_TEXT[trip.status]}</span>
+        <span className={`trip-status ${trip.status}`}><i />{waiting ? 'Waiting for a verified driver to accept' : STATUS_TEXT[trip.status]}</span>
         {view === 'family' && <span className="tag">{rider?.full_name ?? 'Family member'}'s ride</span>}
       </header>
 
       <div className="trip-people">
-        {view !== 'driver' && <div className="trip-person">
+        {view !== 'driver' && !waiting && <div className="trip-person">
           <Avatar name={driver?.full_name} url={driver?.avatar_url} color={PIN[pinKindForRole('driver', card?.vehicle_type)].color} size={46} />
           <div><b>{driver?.full_name ?? 'Driver'}<span className="verified"><Icon name="shield" size={13} />Verified</span></b>
             <small>{vehicleName(card?.vehicle_type)} · {vehicleNoLabel(card?.vehicle_type)} <b>{card?.trike_police_number ?? '—'}</b>{card?.vehicle_desc ? ` · ${card.vehicle_desc}` : ''}{card?.rating_count ? ` · ★ ${Number(card.rating_avg).toFixed(1)} (${card.rating_count})` : ''}</small></div>
@@ -82,6 +85,7 @@ export function TripPanel({ trip, data, view }: { trip: Trip; data: AppData; vie
         <li><span className="dot a">A</span><div><small>Pickup</small><b>{trip.pickup_label}</b></div></li>
         <li><span className="dot b">B</span><div><small>Destination</small><b>{trip.dest_label}</b></div></li>
       </ol>
+      {line && open && <p className="fine"><Icon name="pin" size={13} /> {trip.status === 'accepted' ? 'Driver to pickup' : trip.status === 'in_progress' ? 'To destination' : 'Pickup to destination'}: about {fmtDistance(line.distanceM)} {line.road ? 'by road' : 'in a straight line'}</p>}
       {trip.note && <p className="note"><Icon name="info" size={15} />{trip.note}</p>}
 
       <div className="fare-box">
@@ -98,7 +102,7 @@ export function TripPanel({ trip, data, view }: { trip: Trip; data: AppData; vie
         </div>}
       </div>
 
-      <div className="trip-chat">
+      {!waiting && <div className="trip-chat">
         <small className="label">Booking chat{view === 'family' ? ' (read only)' : ''}</small>
         <div className="trip-chat-list">
           {!messages.length && <p className="muted">{canChat ? 'Agree on the pickup spot and fare here.' : 'No messages.'}</p>}
@@ -110,7 +114,7 @@ export function TripPanel({ trip, data, view }: { trip: Trip; data: AppData; vie
           <input value={draft} maxLength={500} onChange={e => setDraft(e.target.value)} placeholder={view === 'driver' ? 'Message your rider…' : 'Message the driver…'} aria-label="Booking message" />
           <button className="btn primary icon" aria-label="Send" disabled={!draft.trim()}><Icon name="send" size={18} /></button>
         </form>}
-      </div>
+      </div>}
 
       <div className="trip-actions">
         {view === 'driver' && trip.status === 'requested' && <>
@@ -122,7 +126,7 @@ export function TripPanel({ trip, data, view }: { trip: Trip; data: AppData; vie
         {view === 'driver' && trip.status === 'in_progress' && <button className="btn ghost" disabled={busy} onClick={() => act('complete_trip', 'Ride finished')}>Finish ride</button>}
         {view !== 'family' && ['requested', 'accepted'].includes(trip.status) && !(view === 'driver' && trip.status === 'requested') &&
           <button className="btn ghost danger" disabled={busy} onClick={() => act('cancel_trip', 'Booking cancelled')}>Cancel booking</button>}
-        {view !== 'driver' && <button className="btn ghost small" onClick={() => setReporting(true)}><Icon name="flag" size={15} />Report driver</button>}
+        {view !== 'driver' && !!trip.driver_id && <button className="btn ghost small" onClick={() => setReporting(true)}><Icon name="flag" size={15} />Report driver</button>}
       </div>
 
       {view === 'rider' && trip.status === 'completed' && rated === false && <div className="rate-box">

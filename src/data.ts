@@ -46,7 +46,7 @@ export function useAppData(userId: string | undefined): AppData {
         ? ((await supabase.from('pairing_codes').select('id,member_name,relation,code_hint,expires_at,used_by,used_at,created_at').order('created_at', { ascending: false })).data ?? [])
         : []
       const tripRows = (trips.data ?? []) as Trip[]
-      const ids = new Set<string>([userId, ...(mem.data ?? []).map(m => m.user_id), ...tripRows.flatMap(t => [t.rider_id, t.driver_id])])
+      const ids = new Set<string>([userId, ...(mem.data ?? []).map(m => m.user_id), ...tripRows.flatMap(t => [t.rider_id, t.driver_id]).filter((x): x is string => !!x)])
       const { data: persons, error: perr } = await supabase.from('profiles').select('id,full_name,avatar_url,role').in('id', [...ids])
       if (perr) throw perr
       const people: Record<string, PersonLite> = {}
