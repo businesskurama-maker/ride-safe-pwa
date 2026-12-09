@@ -1,0 +1,29 @@
+// Suggested fare for a booking. The rider and driver still agree the final cash fare in the booking chat.
+// All numbers are in one place so the rates can be changed without touching the screens.
+export const FARE = {
+  city: { base: 10, includedKm: 0.16, firstKmRate: 49, afterKmRate: 11 },   // ₱10 covers 0.16 km; then ₱49/km up to 1 km, ₱11/km after
+  intercity: { base: 50, includedKm: 1, perKm: 14 },                        // ₱50 covers 1 km; then ₱14/km (one way)
+  luggage: 20,
+  // Rough Tacloban City limits (south-west and north-east corners). A trip with one end outside is "intercity".
+  cityBox: { minLat: 11.165, maxLat: 11.345, minLng: 124.93, maxLng: 125.07 },
+}
+
+const inCity = (p: { lat: number; lng: number }) =>
+  p.lat >= FARE.cityBox.minLat && p.lat <= FARE.cityBox.maxLat && p.lng >= FARE.cityBox.minLng && p.lng <= FARE.cityBox.maxLng
+
+export interface FareSuggestion { amount: number; kind: 'city' | 'intercity'; km: number }
+
+export function suggestFare(distanceM: number, from: { lat: number; lng: number }, to: { lat: number; lng: number }, luggage = false): FareSuggestion {
+  const km = Math.max(0, distanceM) / 1000
+  const kind = inCity(from) && inCity(to) ? 'city' : 'intercity'
+  let amount: number
+  if (kind === 'city') {
+    const c = FARE.city
+    amount = c.base + Math.max(0, Math.min(km, 1) - c.includedKm) * c.firstKmRate + Math.max(0, km - 1) * c.afterKmRate
+  } else {
+    const c = FARE.intercity
+    amount = c.base + Math.max(0, km - c.includedKm) * c.perKm
+  }
+  if (luggage) amount += FARE.luggage
+  return { amount: Math.round(amount), kind, km }
+}

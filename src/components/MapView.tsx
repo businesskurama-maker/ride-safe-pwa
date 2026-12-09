@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import maplibregl from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import { spreadOverlappingPins } from '../lib/mapOverlap'
+import { nearestOnRoads, roadsNear, snapLimitM } from '../lib/roadSnap'
 import { DARK_MAP_STYLE } from '../lib/mapStyle'
 import { PIN, PIN_GLYPH, type PinKind } from '../lib/roles'
 import { escapeHtml, initials, STATE_LABEL, timeAgo, type LocState } from '../lib/util'
@@ -64,6 +65,7 @@ export function MapView({ people, pins = [], route = null, selectedId, onSelect,
   const markers = useRef(new Map<string, { marker: maplibregl.Marker; key: string }>())
   const [infoId, setInfoId] = useState<string | null>(null)
   const infoRef = useRef(setInfoId); infoRef.current = setInfoId
+  const snappedRef = useRef(new Set<string>()); const snapSig = useRef('')
   const fitted = useRef(false)
   const tapRef = useRef(onMapTap); tapRef.current = onMapTap
   const selectRef = useRef(onSelect); selectRef.current = onSelect
@@ -115,13 +117,27 @@ export function MapView({ people, pins = [], route = null, selectedId, onSelect,
   useEffect(() => {
     const map = mapRef.current
     if (!map || !ready) return
+    const snapAll = (list: MapPerson[]) => list.map(p => {
+      if (p.kind !== 'trike' && p.kind !== 'motor') return { lat: p.lat, lng: p.lng, snapped: false }
+      try {
+        const limit = snapLimitM(p.accuracy)
+        const s = nearestOnRoads(p, roadsNear(map, p, limit), limit)
+        if (s) return { lat: s.lat, lng: s.lng, snapped: true }
+      } catch { /* map not ready: show the raw reading */ }
+      return { lat: p.lat, lng: p.lng, snapped: false }
+    })
+    const sigOf = (at: { lat: number; lng: number; snapped: boolean }[]) => at.map(a => (a.snapped ? `${a.lat.toFixed(6)},${a.lng.toFixed(6)}` : '-')).join('|')
     const draw = () => {
       const { people, pins, selectedId, route } = dataRef.current
       ;(map.getSource('route') as maplibregl.GeoJSONSource | undefined)?.setData({ type: 'FeatureCollection', features: route && route.coords.length > 1 ? [{ type: 'Feature', properties: { color: route.color, dashed: !!route.dashed }, geometry: { type: 'LineString', coordinates: route.coords } }] : [] } as never)
       const box = map.getContainer()
+      // Drivers are drawn on the nearest road (display only; the stored GPS reading is untouched).
+      const at = snapAll(people)
+      snapSig.current = sigOf(at)
+      snappedRef.current = new Set(people.filter((_, i) => at[i].snapped).map(p => p.id))
       // Overlap is a screen-space property, so it is measured in pixels of the tilted view.
       const { positions, members } = spreadOverlappingPins(
-        people.map(p => ({ id: p.id, lat: p.lat, lng: p.lng })),
+        people.map((p, i) => ({ id: p.id, lat: at[i].lat, lng: at[i].lng })),
         {
           getSize: () => ({ x: box.clientWidth, y: box.clientHeight }),
           latLngToContainerPoint: ([lat, lng]) => map.project([lng, lat]),
@@ -148,14 +164,16 @@ export function MapView({ people, pins = [], route = null, selectedId, onSelect,
       people.forEach((p, i) => {
         const color = PIN[p.kind].color
         const shown = positions.get(i)
-        if (p.accuracy && p.accuracy > 15 && p.accuracy < 5000) acc.push(circlePolygon(p.lat, p.lng, p.accuracy, color))
+        const here = at[i]
+        // A driver placed on the road gets no accuracy ring: the ring around the raw reading is what looked off-road.
+        if (!here.snapped && p.accuracy && p.accuracy > 15 && p.accuracy < 5000) acc.push(circlePolygon(p.lat, p.lng, p.accuracy, color))
         if (shown) {
           // Connector from the displayed pin back to the true GPS position (which is never changed).
-          links.push({ type: 'Feature', properties: { color }, geometry: { type: 'LineString', coordinates: [[p.lng, p.lat], [shown.lng, shown.lat]] } })
-          real.push({ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [p.lng, p.lat] } })
+          links.push({ type: 'Feature', properties: { color }, geometry: { type: 'LineString', coordinates: [[here.lng, here.lat], [shown.lng, shown.lat]] } })
+          real.push({ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [here.lng, here.lat] } })
         }
         const sel = p.id === selectedId
-        place('p:' + p.id, `${p.kind}|${p.state}|${sel}|${p.name}|${p.label ?? ''}|${p.avatarUrl?.length ?? 0}`, shown ? [shown.lng, shown.lat] : [p.lng, p.lat], 'bottom', () => {
+        place('p:' + p.id, `${p.kind}|${p.state}|${sel}|${p.name}|${p.label ?? ''}|${p.avatarUrl?.length ?? 0}`, shown ? [shown.lng, shown.lat] : [here.lng, here.lat], 'bottom', () => {
           const node = pinElement(p, sel)
           const choose = (e: Event) => { e.stopPropagation(); selectRef.current?.(p.id); infoRef.current(p.id) }
           node.addEventListener('click', choose)
@@ -170,9 +188,12 @@ export function MapView({ people, pins = [], route = null, selectedId, onSelect,
       ;(map.getSource('real') as maplibregl.GeoJSONSource | undefined)?.setData({ type: 'FeatureCollection', features: real } as never)
     }
     draw()
-    map.on('zoomend', draw)
+    // Road shapes arrive with the tiles, so place drivers again once the map has finished loading or moving.
+    // Redraw only if a driver's road position actually changed, otherwise every redraw would trigger the next.
+    const onIdle = () => { if (sigOf(snapAll(dataRef.current.people)) !== snapSig.current) draw() }
+    map.on('zoomend', draw); map.on('idle', onIdle)
     if (!fitted.current && people.length + pins.length) { fitted.current = true; fit(false) }
-    return () => { map.off('zoomend', draw) }
+    return () => { map.off('zoomend', draw); map.off('idle', onIdle) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [signature, ready])
 
@@ -204,6 +225,7 @@ export function MapView({ people, pins = [], route = null, selectedId, onSelect,
         <b>{info.name}</b><small>{info.subtitle}</small>
         <small className={`st ${info.state}`}>{STATE_LABEL[info.state]} · {timeAgo(info.updatedAt, now)}</small>
         {info.accuracy != null && <small>GPS accuracy about {Math.round(info.accuracy)} m{info.accuracy > 100 ? ' (weak signal)' : ''}</small>}
+        {snappedRef.current.has(info.id) && <small>Shown on the nearest road</small>}
       </div>}
       {failed
         ? <div className="map-empty"><Icon name="alert" size={26} /><b>The map cannot be drawn on this device</b><span>This browser does not support the map graphics. Your family list and chat still work.</span></div>

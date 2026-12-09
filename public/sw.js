@@ -1,6 +1,6 @@
 // RIDE-SAFE service worker: caches the app shell only.
 // Locations, chat, sign-in and map tiles are NEVER cached, so nothing stale can look live.
-const CACHE = 'ridesafe-shell-v9'
+const CACHE = 'ridesafe-shell-v10'
 const SHELL = ['/', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/logo.png', '/icons/emblem.png']
 
 self.addEventListener('install', event => {

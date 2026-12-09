@@ -7,6 +7,8 @@ import { distanceM, fmtDistance } from '../lib/util'
 import { PIN, pinKindForRole, vehicleName } from '../lib/roles'
 import { tripEnds, useRoute } from '../lib/route'
 import { usePlaceSearch, type PlaceHit } from '../lib/places'
+import { FARE, suggestFare } from '../lib/fare'
+import { peso } from '../lib/util'
 import { Avatar } from '../components/Avatar'
 import { Icon, type IconName } from '../components/Icons'
 import { MapView, type MapPin } from '../components/MapView'
@@ -48,7 +50,7 @@ export function Rides({ data, geo, now }: { data: AppData; geo: GeoShare; now: n
   const [dest, setDest] = useState<Point | null>(null)
   const [destName, setDestName] = useState(''); const [pickName, setPickName] = useState('')
   const [target, setTarget] = useState<'dest' | 'pickup'>('dest')
-  const [fare, setFare] = useState(''); const [note, setNote] = useState('')
+  const [fare, setFare] = useState(''); const [note, setNote] = useState(''); const [luggage, setLuggage] = useState(false)
   const [tab, setTab] = useState<'book' | 'drivers'>('book')
   const [viewId, setViewId] = useState<string | null>(null)
   const viewing = data.drivers.find(d => d.user_id === viewId)
@@ -76,6 +78,8 @@ export function Rides({ data, geo, now }: { data: AppData; geo: GeoShare; now: n
 
   const ends = active ? tripEnds(active, data) : { from: from && dest ? from : null, to: dest, leg: 'preview' as const }
   const line = useRoute(ends.from, ends.to)
+  // Suggested fare from the road distance (rates in lib/fare.ts). Only a starting point: the rider can offer another amount.
+  const suggested = !active && line && from && dest ? suggestFare(line.distanceM, from, dest, luggage) : null
 
   const pins: MapPin[] = []
   if (active) {
@@ -98,11 +102,11 @@ export function Rides({ data, geo, now }: { data: AppData; geo: GeoShare; now: n
       await rpc('create_booking', {
         p_driver: chosen?.user_id ?? null, p_pickup_lat: from.lat, p_pickup_lng: from.lng, p_pickup_label: pickup ? pickName.trim() || pickup.label : from.label,
         p_dest_lat: dest.lat, p_dest_lng: dest.lng, p_dest_label: destName.trim() || dest.label || 'Pinned place',
-        p_fare: fare ? Number(fare) : null, p_note: note.trim() || null,
+        p_fare: fare ? Number(fare) : suggested ? suggested.amount : null, p_note: [luggage ? 'With luggage' : '', note.trim()].filter(Boolean).join(' · ') || null,
       })
       await data.reload()
     }, chosen ? `Offer sent to ${chosen.full_name}` : 'Booking posted to verified drivers')
-    if (ok) { setDriverId(null); setNote(''); setFare(''); setDest(null); setDestName(''); setPickup(null); setPickName('') }
+    if (ok) { setDriverId(null); setNote(''); setFare(''); setLuggage(false); setDest(null); setDestName(''); setPickup(null); setPickName('') }
   }
   const savePlace = (kind: SavedPlace['kind']) => dest && run(async () => {
     const { error } = await supabase.from('saved_places').insert({ kind, label: destName.trim() || (kind === 'home' ? 'Home' : kind === 'school' ? 'School' : 'Saved place'), latitude: dest.lat, longitude: dest.lng })
@@ -162,9 +166,14 @@ export function Rides({ data, geo, now }: { data: AppData; geo: GeoShare; now: n
               <button type="button" key={k} disabled={busy} onClick={() => savePlace(k)}><Icon name="plus" size={13} />Save as {k === 'other' ? 'place' : k}</button>)}
           </div>}
           <div className="row">
-            <label>Your fare offer (₱)<input inputMode="decimal" value={fare} onChange={e => setFare(e.target.value.replace(/[^0-9.]/g, ''))} placeholder="e.g. 40" /></label>
+            <label>Your fare offer (₱)<input inputMode="decimal" value={fare} onChange={e => setFare(e.target.value.replace(/[^0-9.]/g, ''))} placeholder={suggested ? `Suggested ${suggested.amount}` : 'e.g. 40'} /></label>
             <label>Note (optional)<input maxLength={300} value={note} onChange={e => setNote(e.target.value)} placeholder="e.g. blue gate" /></label>
           </div>
+          {suggested && <div className="fare-suggest">
+            <div><small>Suggested · {suggested.kind === 'city' ? 'city rate' : 'intercity'} · {line!.road ? '' : '~'}{fmtDistance(line!.distanceM)}</small><b>{peso(suggested.amount)}</b></div>
+            <label className="check small"><input type="checkbox" checked={luggage} onChange={e => setLuggage(e.target.checked)} /><span>Luggage +{peso(FARE.luggage)}</span></label>
+            <button type="button" className="btn ghost small" disabled={fare === String(suggested.amount)} onClick={() => setFare(String(suggested.amount))}>{fare === String(suggested.amount) ? 'Using' : 'Use'}</button>
+          </div>}
           <div className="sendto">
             {chosen ? <>
               <Avatar name={chosen.full_name} url={chosen.avatar_url} color={PIN[pinKindForRole('driver', chosen.vehicle_type)].color} size={34} />
@@ -173,10 +182,10 @@ export function Rides({ data, geo, now }: { data: AppData; geo: GeoShare; now: n
             </> : <>
               <span className="share-icon orange"><Icon name="trike" size={18} /></span>
               <div className="stop-main"><small>Send to</small><b>Any verified driver</b></div>
-              <button type="button" className="btn ghost small" onClick={() => setTab('drivers')}>Choose driver</button>
+              <button type="button" className="btn ghost small" onClick={() => setTab('drivers')}>Choose</button>
             </>}
           </div>
-          {line && from && dest && <p className="fine">{line.road ? 'By road' : 'Straight line'}: about {fmtDistance(line.distanceM)}. Cash fare; the driver can accept your offer or discuss it in the booking chat.{data.family ? ' Your family is told about this ride.' : ''}</p>}
+          {line && from && dest && <p className="fine">Cash fare. If you leave the offer empty, the suggested fare is sent. The driver can accept it or discuss it in the booking chat.{data.family ? ' Your family is told about this ride.' : ''}</p>}
           <button className="btn primary" disabled={busy || !from || !dest || destName.trim().length < 2 || (!!chosen && (!chosen.is_online || chosen.busy))}>
             {chosen && !chosen.is_online ? 'Driver is offline' : chosen?.busy ? 'Driver is on another trip' : busy ? 'Sending…' : chosen ? 'Send offer to driver' : 'Post booking'}
           </button>
