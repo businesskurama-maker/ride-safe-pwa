@@ -3,6 +3,7 @@
 Private family location safety with verified trike drivers. A PWA created by **DinkyKong Suite**.
 
 - **Live:** https://ride-safe.dinkykong.pro
+- **Repository:** businesskurama-maker/ride-safe-pwa
 - **Stack:** Vite + React + TypeScript · Supabase (Auth, Postgres, Realtime, Storage, Edge Functions) · Leaflet + OpenStreetMap · Vercel
 - **Reference app:** rebuilt from `chi-kurama-dev/werfam-pwa` (which is not modified and shares no database or credentials with this project).
 
