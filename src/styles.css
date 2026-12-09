@@ -251,6 +251,7 @@ ul.plain { list-style: none; margin: 0; padding: 0; display: flex; flex-directio
 .role-choices button { display: flex; flex-direction: column; gap: 1px; text-align: left; padding: 8px 11px; border-radius: var(--radius-sm); border: 1.5px solid var(--line-soft); background: var(--bg); min-width: 0; }
 .role-choices button b { display: flex; align-items: center; gap: 8px; font-size: .88rem; } .role-choices button small { color: var(--muted); } .role-choices button.on { border-color: var(--blue); background: rgba(25, 181, 254, .14); cursor: default; opacity: 1; }
 .part-next, .part-back, .part-no { display: none; }
+.doc-card.selfie img { width: 44px; height: 44px; border-radius: 50%; object-fit: cover; border: 2px solid var(--green); } .verify-card .doc-grid { grid-template-columns: 1fr 1fr; }
 .settings-page ul.plain { font-size: .8rem; gap: 6px; } .settings-page h4 { margin-top: 6px; }
 
 /* ── v1.3: compact trip card, place search, info card, driver window ── */

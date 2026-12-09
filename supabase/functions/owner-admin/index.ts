@@ -66,7 +66,7 @@ Deno.serve(async (req: Request) => {
         .select("id,trip_id,reporter_id,driver_id,reason,details,status,created_at").order("created_at", { ascending: false }).limit(100);
       if (reportError) throw reportError;
       const ids = [...new Set([...(drivers ?? []).map((d) => d.user_id), ...(reports ?? []).flatMap((r) => [r.reporter_id, r.driver_id])])];
-      const { data: people } = ids.length ? await admin.from("profiles").select("id,full_name").in("id", ids) : { data: [] };
+      const { data: people } = ids.length ? await admin.from("profiles").select("id,full_name,avatar_url").in("id", ids) : { data: [] };
       const name = (id: string) => people?.find((p) => p.id === id)?.full_name ?? "Unknown";
       const sign = async (path: string | null) => {
         if (!path) return null;
@@ -77,7 +77,7 @@ Deno.serve(async (req: Request) => {
       for (const d of drivers ?? []) {
         const showDocs = d.status === "pending" || body.docs === d.user_id;   // opened while a decision is needed, or when an admin asks for one driver
         out.push({
-          user_id: d.user_id, full_name: name(d.user_id), status: d.status, vehicle_type: d.vehicle_type, trike_police_number: d.trike_police_number,
+          user_id: d.user_id, full_name: name(d.user_id), avatar_url: people?.find((p) => p.id === d.user_id)?.avatar_url ?? null, status: d.status, vehicle_type: d.vehicle_type, trike_police_number: d.trike_police_number,
           vehicle_desc: d.vehicle_desc, phone: d.phone, submitted_at: d.submitted_at, reviewed_at: d.reviewed_at,
           reviewed_by: d.reviewed_by, rejection_reason: d.rejection_reason, rating_avg: d.rating_avg, rating_count: d.rating_count,
           is_online: d.is_online,

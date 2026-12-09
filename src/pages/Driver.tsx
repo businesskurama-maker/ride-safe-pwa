@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import type { AppData } from '../data'
 import type { GeoShare } from '../hooks'
-import { resizeImage, rpc, supabase } from '../lib/supabase'
+import { blobToDataUrl, resizeImage, rpc, supabase } from '../lib/supabase'
 import { vehicleName, vehicleNoLabel } from '../lib/roles'
 import { tripEnds, useRoute } from '../lib/route'
 import { distanceM, fmtDistance, peso, timeAgo } from '../lib/util'
@@ -23,15 +23,23 @@ function Verification({ data }: { data: AppData }) {
   const me = data.profile!, dp = data.driverProfile
   const [vtype, setVtype] = useState<'trike' | 'motorcycle'>(dp?.vehicle_type ?? 'trike')
   const [files, setFiles] = useState<Partial<Record<DocKey, File>>>({})
+  const [selfie, setSelfie] = useState<File | null>(null); const [selfieUrl, setSelfieUrl] = useState<string | null>(null)
+  async function pickSelfie(file?: File) {
+    if (!file) return
+    try { setSelfieUrl(await blobToDataUrl(await resizeImage(file, 160, 20_000))); setSelfie(file) } catch (e) { toast((e as Error).message, 'error') }
+  }
   const [trike, setTrike] = useState(dp?.trike_police_number ?? ''); const [phone, setPhone] = useState(dp?.phone ?? ''); const [vehicle, setVehicle] = useState(dp?.vehicle_desc ?? '')
   const [consent, setConsent] = useState(false); const [busy, setBusy] = useState(false); const [step, setStep] = useState('')
   const [part, setPart] = useState<1 | 2>(1)
 
   async function submit(e: FormEvent) {
     e.preventDefault()
-    if (DOCS.some(d => !files[d.key])) { toast('Please add all three photos.', 'error'); return }
+    if (!selfie || !selfieUrl) { toast('Please take a selfie for your driver photo.', 'error'); return }
+    if (DOCS.some(d => !files[d.key])) { toast('Please add all three ID photos.', 'error'); return }
     setBusy(true)
     try {
+      setStep('Saving your driver photo…')
+      await rpc('update_my_profile', { p_full_name: me.full_name, p_avatar_url: selfieUrl })   // the selfie becomes the photo riders see
       const paths: Record<string, string> = {}
       for (const d of DOCS) {
         setStep(`Uploading: ${d.title}…`)
@@ -80,8 +88,13 @@ function Verification({ data }: { data: AppData }) {
             <label>Vehicle description (optional)<input maxLength={80} value={vehicle} onChange={e => setVehicle(e.target.value)} placeholder="e.g. Blue Honda TMX" /></label>
           </div>
           <div className="verify-col">
-            <span className="label">Three photos</span>
+            <span className="label">Your selfie and three ID photos</span>
             <div className="doc-grid">
+              <label className={`doc-card selfie ${selfie ? 'done' : ''}`}>
+                {selfieUrl ? <img src={selfieUrl} alt="Your selfie" /> : <Icon name="user" size={20} />}
+                <b>Selfie (your driver photo)</b><small>{selfie ? 'Riders see this photo on the map.' : 'Face only, clear, no cap or sunglasses.'}</small>
+                <input type="file" accept="image/*" capture="user" hidden onChange={e => pickSelfie(e.target.files?.[0])} />
+              </label>
               {DOCS.map(d => (
                 <label key={d.key} className={`doc-card ${files[d.key] ? 'done' : ''}`}>
                   <Icon name={files[d.key] ? 'check' : 'camera'} size={20} />
