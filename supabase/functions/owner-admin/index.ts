@@ -19,13 +19,23 @@ const reply = (body: object, status: number, origin: string | null) =>
     },
   });
 
+// Works with both key systems: legacy service_role JWT and the newer sb_secret_ keys.
+function secretKey(): string | undefined {
+  const direct = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? Deno.env.get("SUPABASE_SECRET_KEY");
+  if (direct) return direct;
+  try {
+    const all = JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS") ?? "{}");
+    return (all.default ?? Object.values(all)[0]) as string | undefined;
+  } catch { return undefined; }
+}
+
 Deno.serve(async (req: Request) => {
   const origin = req.headers.get("origin");
   if (origin && !ORIGINS.has(origin)) return reply({ error: "Origin not allowed" }, 403, origin);
   if (req.method === "OPTIONS") return reply({}, 200, origin);
   if (req.method !== "POST") return reply({ error: "Method not allowed" }, 405, origin);
 
-  const url = Deno.env.get("SUPABASE_URL"), serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  const url = Deno.env.get("SUPABASE_URL"), serviceKey = secretKey();
   const ownerAuthUrl = Deno.env.get("OWNER_AUTH_URL"), ownerAuthKey = Deno.env.get("OWNER_AUTH_PUBLISHABLE_KEY");
   if (!url || !serviceKey || !ownerAuthUrl || !ownerAuthKey) return reply({ error: "Owner tools are not configured." }, 503, origin);
   const admin = createClient(url, serviceKey, { auth: { autoRefreshToken: false, persistSession: false } });
