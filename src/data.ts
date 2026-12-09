@@ -20,9 +20,10 @@ export function useAppData(userId: string | undefined): AppData {
   const [error, setError] = useState('')
   const busy = useRef(false)
   const again = useRef(false)
+  const lastSig = useRef('')
 
   const load = useCallback(async () => {
-    if (!userId) { setState(EMPTY); setLoading(false); return }
+    if (!userId) { lastSig.current = ''; setState(EMPTY); setLoading(false); return }
     if (busy.current) { again.current = true; return }
     busy.current = true
     try {
@@ -51,13 +52,16 @@ export function useAppData(userId: string | undefined): AppData {
       if (perr) throw perr
       const people: Record<string, PersonLite> = {}
       for (const p of persons ?? []) people[p.id] = p as PersonLite
-      setState({
+      const next = {
         profile: profile as Profile, family,
         members: ((mem.data ?? []) as Member[]).map(m => ({ ...m, profile: people[m.user_id] })),
         codes: codes as PairingCode[], locations: (loc.data ?? []) as LocationRow[],
         drivers: (drivers.data ?? []) as DriverCard[], trips: tripRows, people,
         driverProfile: (drv.data ?? null) as DriverProfile | null, places: (places.data ?? []) as SavedPlace[],
-      })
+      }
+      // Most refreshes find nothing new; skipping them avoids re-rendering the whole app (and the map).
+      const sig = JSON.stringify(next)
+      if (sig !== lastSig.current) { lastSig.current = sig; setState(next) }
       setError('')
     } catch (e) {
       setError(friendly((e as Error).message))
@@ -70,7 +74,12 @@ export function useAppData(userId: string | undefined): AppData {
   useEffect(() => { setLoading(true); load() }, [load])
 
   const patchLocation = useCallback((row: LocationRow) => {
-    setState(s => ({ ...s, locations: [...s.locations.filter(l => l.user_id !== row.user_id), row] }))
+    lastSig.current = ''
+    setState(s => {
+      const old = s.locations.find(l => l.user_id === row.user_id)
+      if (old && old.latitude === row.latitude && old.longitude === row.longitude && old.sharing === row.sharing && old.accuracy_m === row.accuracy_m && Date.parse(row.updated_at) - Date.parse(old.updated_at) < 20000) return s
+      return { ...s, locations: [...s.locations.filter(l => l.user_id !== row.user_id), row] }
+    })
   }, [])
 
   // Realtime (authorised per row by RLS) with a visibility-aware polling fallback.
@@ -86,7 +95,7 @@ export function useAppData(userId: string | undefined): AppData {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'trips' }, soon)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'driver_profiles' }, soon)
       .subscribe()
-    const poll = setInterval(() => { if (document.visibilityState === 'visible' && navigator.onLine) load() }, 15000)
+    const poll = setInterval(() => { if (document.visibilityState === 'visible' && navigator.onLine) load() }, 25000)
     const onBack = () => { if (document.visibilityState === 'visible') load() }
     window.addEventListener('online', onBack); document.addEventListener('visibilitychange', onBack)
     return () => {

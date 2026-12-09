@@ -171,6 +171,7 @@ do $$ begin
   assert (select count(*) from public.profiles) = 2, 'passenger sees self + verified driver';
   perform public.set_trusted_driver(t.uid('drv'), true);
   assert (select is_trusted and vehicle_type = 'motorcycle' from public.list_drivers()), 'trusted flag + vehicle type';
+  assert (select phone is not null from public.list_drivers()), 'riders see the verified driver contact number';
   insert into public.saved_places(kind,label,latitude,longitude) values ('home','Home',11.2,125.0);
   assert t.fails(format($q$insert into public.saved_places(user_id,label,latitude,longitude) values (%L,'x',1,1)$q$, t.uid('pa'))), 'cannot save places for others';
 end $$;

@@ -6,14 +6,37 @@ import { ACTIVE_TRIP, type DriverCard, type SavedPlace } from '../lib/types'
 import { distanceM, fmtDistance } from '../lib/util'
 import { PIN, pinKindForRole, vehicleName } from '../lib/roles'
 import { tripEnds, useRoute } from '../lib/route'
+import { usePlaceSearch, type PlaceHit } from '../lib/places'
 import { Avatar } from '../components/Avatar'
 import { Icon, type IconName } from '../components/Icons'
 import { MapView, type MapPin } from '../components/MapView'
-import { MapPage, mapPeople, useAction } from '../components/ui'
+import { DriverModal, MapPage, mapPeople, useAction } from '../components/ui'
 import { TripPanel } from './TripPanel'
 
 const PLACE_ICON: Record<SavedPlace['kind'], IconName> = { home: 'home', school: 'school', work: 'pin', other: 'pin' }
-interface Point { label: string; lat: number; lng: number }
+interface Point { label: string; lat: number; lng: number; pinned?: boolean }
+
+/** Text box with a drop-down of places: saved and recent ones at once, map search results after a short pause. */
+function PlaceInput({ value, onType, onPick, near, local, placeholder, label, picked }: {
+  value: string; onType: (v: string) => void; onPick: (p: PlaceHit) => void; near: { lat: number; lng: number }; local: PlaceHit[]; placeholder: string; label: string; picked: boolean
+}) {
+  const [open, setOpen] = useState(false)
+  const { hits, state, typedEnough } = usePlaceSearch(open && !picked ? value : '', near, local)
+  const show = open && !picked && (hits.length > 0 || typedEnough)
+  return (
+    <div className="place-input">
+      <input value={value} maxLength={120} placeholder={placeholder} aria-label={label} autoComplete="off" role="combobox" aria-expanded={show} aria-controls={label + '-list'}
+        onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 180)} onChange={e => { onType(e.target.value); setOpen(true) }} />
+      {show && <ul className="place-menu" id={label + '-list'} role="listbox">
+        {hits.map(h => <li key={h.id} role="option" aria-selected="false"><button type="button" onMouseDown={e => e.preventDefault()} onClick={() => { onPick(h); setOpen(false) }}>
+          <Icon name={h.saved ? 'star' : 'pin'} size={15} /><span><b>{h.name}</b>{h.detail && <small>{h.detail}</small>}</span></button></li>)}
+        {state === 'loading' && <li className="place-hint">Searching…</li>}
+        {state === 'error' && <li className="place-hint">Search is not available right now. Tap the map to set the place.</li>}
+        {state === 'idle' && typedEnough && !hits.length && <li className="place-hint">No place found nearby. Try another name, or tap the map.</li>}
+      </ul>}
+    </div>
+  )
+}
 
 /** Rider side: set pickup and destination, propose a fare, then offer it to one driver or to any verified driver. */
 export function Rides({ data, geo, now }: { data: AppData; geo: GeoShare; now: number }) {
@@ -23,17 +46,26 @@ export function Rides({ data, geo, now }: { data: AppData; geo: GeoShare; now: n
   const [driverId, setDriverId] = useState<string | null>(null)
   const [pickup, setPickup] = useState<Point | null>(null)       // null = use my live location
   const [dest, setDest] = useState<Point | null>(null)
-  const [destName, setDestName] = useState('')
+  const [destName, setDestName] = useState(''); const [pickName, setPickName] = useState('')
   const [target, setTarget] = useState<'dest' | 'pickup'>('dest')
   const [fare, setFare] = useState(''); const [note, setNote] = useState('')
   const [tab, setTab] = useState<'book' | 'drivers'>('book')
+  const [viewId, setViewId] = useState<string | null>(null)
+  const viewing = data.drivers.find(d => d.user_id === viewId)
 
   const myTrips = data.trips.filter(t => t.rider_id === me.id)
   const active = myTrips.find(t => ACTIVE_TRIP.includes(t.status))
   const lastDone = myTrips.find(t => t.status === 'completed' && now - new Date(t.ended_at ?? t.created_at).getTime() < 12 * 3600_000)
   const lastFailed = !active && myTrips[0] && ['declined', 'expired'].includes(myTrips[0].status) && now - new Date(myTrips[0].created_at).getTime() < 20 * 60_000 ? myTrips[0] : null
 
-  const from: Point | null = pickup ?? (here ? { label: 'My current location', lat: here.lat, lng: here.lng } : null)
+  const near = here ? { lat: here.lat, lng: here.lng } : { lat: 11.2433, lng: 125.004 }
+  const localPlaces: PlaceHit[] = useMemo(() => {
+    const out: PlaceHit[] = data.places.map(p => ({ id: p.id, name: p.label, detail: 'Saved place', lat: p.latitude, lng: p.longitude, saved: true }))
+    for (const t of myTrips) if (!out.some(o => o.name.toLowerCase() === t.dest_label.toLowerCase())) out.push({ id: 'trip-' + t.id, name: t.dest_label, detail: 'Recent destination', lat: t.dest_lat, lng: t.dest_lng })
+    return out
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data.places, data.trips])
+  const from: Point | null = pickup ?? (here && !pickName.trim() ? { label: 'My current location', lat: here.lat, lng: here.lng } : null)
   const drivers = useMemo(() => [...data.drivers]
     .map(d => ({ d, dist: from && d.latitude != null && d.longitude != null ? distanceM(from, { lat: d.latitude, lng: d.longitude }) : null }))
     .sort((a, b) => Number(b.d.is_trusted) - Number(a.d.is_trusted) || Number(b.d.is_online) - Number(a.d.is_online) || (a.dist ?? 1e12) - (b.dist ?? 1e12)),
@@ -50,27 +82,27 @@ export function Rides({ data, geo, now }: { data: AppData; geo: GeoShare; now: n
     pins.push({ id: 'pickup', kind: 'pickup', lat: active.pickup_lat, lng: active.pickup_lng, label: active.pickup_label })
     pins.push({ id: 'dest', kind: 'dest', lat: active.dest_lat, lng: active.dest_lng, label: active.dest_label })
   } else {
-    if (pickup) pins.push({ id: 'pickup', kind: 'pickup', lat: pickup.lat, lng: pickup.lng, label: pickup.label })
-    if (dest) pins.push({ id: 'dest', kind: 'dest', lat: dest.lat, lng: dest.lng, label: destName || dest.label })
+    if (pickup) pins.push({ id: 'pickup', kind: 'pickup', lat: pickup.lat, lng: pickup.lng, label: pickName || pickup.label || 'Pickup' })
+    if (dest) pins.push({ id: 'dest', kind: 'dest', lat: dest.lat, lng: dest.lng, label: destName || dest.label || 'Destination' })
     for (const p of data.places) if (!(dest && p.latitude === dest.lat && p.longitude === dest.lng)) pins.push({ id: p.id, kind: 'place', lat: p.latitude, lng: p.longitude, label: p.label })
   }
 
   function onMapTap(lat: number, lng: number) {
-    if (target === 'pickup') { setPickup({ label: 'Pinned pickup', lat, lng }); setTarget('dest') }
-    else { setDest({ label: 'Pinned place', lat, lng }); if (!destName) setDestName('') }
+    if (target === 'pickup') { setPickup({ label: 'Pinned pickup', lat, lng, pinned: true }); setPickName(n => (pickup?.pinned && n.trim() ? n : 'Pinned pickup')); setTarget('dest') }
+    else { setDest({ label: 'Pinned place', lat, lng, pinned: true }); setDestName(n => (dest?.pinned && n.trim() ? n : 'Pinned place')) }
   }
   async function book(e: FormEvent) {
     e.preventDefault()
     if (!from || !dest) return
     const ok = await run(async () => {
       await rpc('create_booking', {
-        p_driver: chosen?.user_id ?? null, p_pickup_lat: from.lat, p_pickup_lng: from.lng, p_pickup_label: from.label,
-        p_dest_lat: dest.lat, p_dest_lng: dest.lng, p_dest_label: destName.trim() || dest.label,
+        p_driver: chosen?.user_id ?? null, p_pickup_lat: from.lat, p_pickup_lng: from.lng, p_pickup_label: pickup ? pickName.trim() || pickup.label : from.label,
+        p_dest_lat: dest.lat, p_dest_lng: dest.lng, p_dest_label: destName.trim() || dest.label || 'Pinned place',
         p_fare: fare ? Number(fare) : null, p_note: note.trim() || null,
       })
       await data.reload()
     }, chosen ? `Offer sent to ${chosen.full_name}` : 'Booking posted to verified drivers')
-    if (ok) { setDriverId(null); setNote(''); setFare(''); setDest(null); setDestName(''); setPickup(null) }
+    if (ok) { setDriverId(null); setNote(''); setFare(''); setDest(null); setDestName(''); setPickup(null); setPickName('') }
   }
   const savePlace = (kind: SavedPlace['kind']) => dest && run(async () => {
     const { error } = await supabase.from('saved_places').insert({ kind, label: destName.trim() || (kind === 'home' ? 'Home' : kind === 'school' ? 'School' : 'Saved place'), latitude: dest.lat, longitude: dest.lng })
@@ -84,7 +116,7 @@ export function Rides({ data, geo, now }: { data: AppData; geo: GeoShare; now: n
     <MapView people={mapPeople(data, now, { drivers: !active })} pins={pins} now={now}
       route={line ? { coords: line.coords, color: ends.leg === 'pickup' ? '#19B5FE' : '#FF8A1F', dashed: !line.road || ends.leg === 'preview' } : null}
       selectedId={active ? active.driver_id : driverId}
-      onSelect={id => { if (!active && data.drivers.some(d => d.user_id === id)) { setDriverId(id); setTab('book') } }}
+      onSelect={id => { if (data.drivers.some(d => d.user_id === id)) setViewId(id) }}
       onMapTap={active ? undefined : onMapTap}
       title={active ? 'Your ride' : target === 'pickup' ? 'Tap the map to set PICKUP' : dest ? `${onlineCount} verified driver${onlineCount === 1 ? '' : 's'} free` : 'Tap the map to set your DESTINATION'}
       emptyHint="Allow location to see yourself and nearby verified drivers." />
@@ -105,19 +137,23 @@ export function Rides({ data, geo, now }: { data: AppData; geo: GeoShare; now: n
         {tab === 'book' && <form className="card book-card" onSubmit={book}>
           <div className="stop">
             <span className="dot a">A</span>
-            <div className="stop-main"><small>Pickup</small><b>{from?.label ?? 'Location needed'}</b></div>
-            {pickup ? <button type="button" className="btn ghost small" onClick={() => setPickup(null)}>Use my location</button>
-              : here ? <button type="button" className={`btn ghost small ${target === 'pickup' ? 'on' : ''}`} onClick={() => setTarget(target === 'pickup' ? 'dest' : 'pickup')}>{target === 'pickup' ? 'Tap map…' : 'Pin on map'}</button>
-              : <button type="button" className="btn primary small" onClick={geo.start}>Allow location</button>}
+            <PlaceInput label="Pickup" value={pickName} picked={!!pickup && (!!pickup.pinned || pickName === pickup.label)} near={near} local={localPlaces}
+              placeholder={here ? 'Pickup: my current location' : 'Type your pickup place'}
+              onType={v => { setPickName(v); if (pickup && !(pickup.pinned && v.trim())) setPickup(null) }}
+              onPick={h => { setPickup({ label: h.name, lat: h.lat, lng: h.lng }); setPickName(h.name) }} />
+            {pickup ? <button type="button" className="icon-btn" aria-label="Use my current location as pickup" title="Use my location" onClick={() => { setPickup(null); setPickName('') }}><Icon name="locate" size={16} /></button>
+              : here ? <button type="button" className={`icon-btn ${target === 'pickup' ? 'on' : ''}`} aria-pressed={target === 'pickup'} aria-label="Set pickup by tapping the map" title="Pin pickup on the map" onClick={() => setTarget(target === 'pickup' ? 'dest' : 'pickup')}><Icon name="pin" size={16} /></button>
+              : <button type="button" className="btn primary small" onClick={geo.start}>Use GPS</button>}
           </div>
           <div className="stop">
             <span className="dot b">B</span>
-            <div className="stop-main"><small>Destination</small>
-              {dest ? <input required minLength={2} maxLength={120} value={destName} onChange={e => setDestName(e.target.value)} placeholder="Name this place, e.g. School gate" aria-label="Destination name" />
-                : <b className="muted">Tap the map or pick a place</b>}
-            </div>
+            <PlaceInput label="Destination" value={destName} picked={!!dest && (!!dest.pinned || destName === dest.label)} near={near} local={localPlaces} placeholder="Where to? Type a place"
+              onType={v => { setDestName(v); if (dest && !(dest.pinned && v.trim())) setDest(null) }}
+              onPick={h => { setDest({ label: h.name, lat: h.lat, lng: h.lng }); setDestName(h.name) }} />
             {dest && <button type="button" className="icon-btn" aria-label="Clear destination" onClick={() => { setDest(null); setDestName('') }}><Icon name="x" size={16} /></button>}
           </div>
+          {!dest && destName.trim() && <p className="fine">Pick the place from the list, or tap it on the map.</p>}
+          {!from && pickName.trim() && <p className="fine">Pick your pickup place from the list, or tap it on the map.</p>}
           {(data.places.length > 0 || dest) && <div className="chips">
             {data.places.map(p => <span key={p.id} className={`chip-static ${dest && dest.lat === p.latitude && dest.lng === p.longitude ? 'on' : ''}`}>
               <button type="button" className="chip-main" onClick={() => { setDest({ label: p.label, lat: p.latitude, lng: p.longitude }); setDestName(p.label) }}><Icon name={PLACE_ICON[p.kind]} size={14} />{p.label}</button>
@@ -141,7 +177,7 @@ export function Rides({ data, geo, now }: { data: AppData; geo: GeoShare; now: n
             </>}
           </div>
           {line && from && dest && <p className="fine">{line.road ? 'By road' : 'Straight line'}: about {fmtDistance(line.distanceM)}. Cash fare; the driver can accept your offer or discuss it in the booking chat.{data.family ? ' Your family is told about this ride.' : ''}</p>}
-          <button className="btn primary" disabled={busy || !from || !dest || (!!chosen && (!chosen.is_online || chosen.busy))}>
+          <button className="btn primary" disabled={busy || !from || !dest || destName.trim().length < 2 || (!!chosen && (!chosen.is_online || chosen.busy))}>
             {chosen && !chosen.is_online ? 'Driver is offline' : chosen?.busy ? 'Driver is on another trip' : busy ? 'Sending…' : chosen ? 'Send offer to driver' : 'Post booking'}
           </button>
         </form>}
@@ -151,7 +187,7 @@ export function Rides({ data, geo, now }: { data: AppData; geo: GeoShare; now: n
           <div className="member-list">
             {drivers.map(({ d, dist }) => (
               <div key={d.user_id} className={`member-row as-div ${driverId === d.user_id ? 'on' : ''}`}>
-                <button className="row-main" onClick={() => { setDriverId(d.user_id); setTab('book') }}>
+                <button className="row-main" onClick={() => setViewId(d.user_id)}>
                   <Avatar name={d.full_name} url={d.avatar_url} color={PIN[pinKindForRole('driver', d.vehicle_type)].color} size={36} />
                   <span className="member-main"><b>{d.full_name}</b>
                     <small>{vehicleName(d.vehicle_type)} · {d.trike_police_number ?? '—'} · {d.rating_count ? `★ ${Number(d.rating_avg).toFixed(1)}` : 'New'}{dist != null ? ` · ${fmtDistance(dist)}` : ''}</small></span>
@@ -161,9 +197,14 @@ export function Rides({ data, geo, now }: { data: AppData; geo: GeoShare; now: n
               </div>
             ))}
           </div>
-          <p className="fine">Tap a driver here or on the map to send your booking and fare offer straight to them.</p>
+          <p className="fine">Tap a driver here or on the map to see their vehicle and contact number, and to send your booking straight to them.</p>
         </section>}
       </>}
+      {viewing && <DriverModal driver={viewing} onClose={() => setViewId(null)}>
+        {!active && <button className="btn primary" disabled={!viewing.is_online || viewing.busy} onClick={() => { setDriverId(viewing.user_id); setTab('book'); setViewId(null) }}>
+          {viewing.busy ? 'On another trip' : viewing.is_online ? 'Send my booking to this driver' : 'Driver is offline'}</button>}
+        <button className="btn ghost" disabled={busy} onClick={() => toggleTrust(viewing)}><Icon name="star" size={16} fill={viewing.is_trusted} />{viewing.is_trusted ? 'Remove from trusted drivers' : 'Save as trusted driver'}</button>
+      </DriverModal>}
     </MapPage>
   )
 }

@@ -6,7 +6,8 @@ import { fmtDistance, timeAgo } from '../lib/util'
 import { Avatar } from '../components/Avatar'
 import { Icon } from '../components/Icons'
 import { MapView, type MapPin } from '../components/MapView'
-import { circlePeople, mapPeople, MapPage, SharingCard, StatePill } from '../components/ui'
+import { useState } from 'react'
+import { circlePeople, DriverModal, mapPeople, MapPage, SharingCard, StatePill } from '../components/ui'
 
 interface Props {
   data: AppData; geo: GeoShare; now: number
@@ -18,6 +19,8 @@ export function LiveMap({ data, geo, now, selectedId, onSelect, onStopSharing, o
   const me = data.profile!
   const circle = circlePeople(data, now)
   const people = mapPeople(data, now, { drivers: false })
+  const [viewId, setViewId] = useState<string | null>(null)
+  const viewing = data.drivers.find(d => d.user_id === viewId)
   const live = circle.filter(c => c.state === 'live').length
   const trips = data.trips.filter(t => ACTIVE_TRIP.includes(t.status))
   // The line follows the ride of the selected person, otherwise my own ride, otherwise the first family ride.
@@ -30,7 +33,7 @@ export function LiveMap({ data, geo, now, selectedId, onSelect, onStopSharing, o
   ] : []
 
   const map = (
-    <MapView people={people} pins={pins} selectedId={selectedId} onSelect={onSelect} now={now}
+    <MapView people={people} pins={pins} selectedId={selectedId} onSelect={id => { if (data.drivers.some(d => d.user_id === id)) setViewId(id); else onSelect(id) }} now={now}
       route={line ? { coords: line.coords, color: ends.leg === 'pickup' ? '#19B5FE' : '#FF8A1F', dashed: !line.road || ends.leg === 'preview' } : null}
       title={data.family ? `${data.family.name} · ${live} live` : 'My location'}
       emptyHint={data.family ? 'Family members appear here when they share their location.' : 'Allow location to see yourself here. Join a family circle to see your family.'} />
@@ -67,6 +70,7 @@ export function LiveMap({ data, geo, now, selectedId, onSelect, onStopSharing, o
           ))}
         </div>
       </section>
+      {viewing && <DriverModal driver={viewing} onClose={() => setViewId(null)} />}
     </MapPage>
   )
 }

@@ -6,6 +6,9 @@ import { PIN, pinKindForRelation, pinKindForRole, vehicleNoLabel, type PinKind }
 import { ACTIVE_TRIP, RELATION_LABEL, type Member } from '../lib/types'
 import type { MapPerson } from './MapView'
 import { Icon } from './Icons'
+import { Avatar } from './Avatar'
+import { vehicleName } from '../lib/roles'
+import type { DriverCard } from '../lib/types'
 
 // ── Toasts ────────────────────────────────────────────────────────────────
 type Toast = { id: number; text: string; tone: 'ok' | 'error' }
@@ -137,5 +140,30 @@ export function mapPeople(data: AppData, now: number, opts: { drivers: boolean }
   if (me.role === 'driver') add({ id: me.id, name: me.full_name, subtitle: 'You', avatarUrl: me.avatar_url, kind: pinKindForRole('driver', data.driverProfile?.vehicle_type) })
   if (opts.drivers) for (const d of data.drivers) if (d.is_online)
     add({ id: d.user_id, name: d.full_name, subtitle: `Verified driver · ${vehicleNoLabel(d.vehicle_type).toLowerCase()} ${d.trike_police_number ?? 'n/a'}${d.busy ? ' · on a trip' : ''}`, avatarUrl: d.avatar_url, kind: pinKindForRole('driver', d.vehicle_type) })
-  return [...out.values()]
+  const known = new Set(data.drivers.map(d => d.user_id))
+  return [...out.values()].map(p => (known.has(p.id) ? { ...p, noInfo: true } : p))
+}
+
+// ── Driver details window (opens when a driver's pin is tapped) ────────────
+export function DriverModal({ driver, onClose, children }: { driver: DriverCard; onClose: () => void; children?: ReactNode }) {
+  const color = PIN[pinKindForRole('driver', driver.vehicle_type)].color
+  const tel = (driver.phone ?? '').replace(/[^0-9+]/g, '')
+  return (
+    <Modal title="Verified driver" onClose={onClose}>
+      <div className="driver-card">
+        <Avatar name={driver.full_name} url={driver.avatar_url} color={color} size={88} />
+        <h3>{driver.full_name}<span className="verified"><Icon name="shield" size={14} />Verified</span></h3>
+        <span className={`pill ${driver.busy ? 'recent' : driver.is_online ? 'live' : 'off'}`}><i />{driver.busy ? 'On a trip' : driver.is_online ? 'Available now' : 'Offline'}</span>
+        <dl className="kv">
+          <dt>Vehicle</dt><dd>{vehicleName(driver.vehicle_type)}</dd>
+          <dt>{vehicleNoLabel(driver.vehicle_type)}</dt><dd><b>{driver.trike_police_number ?? '—'}</b></dd>
+          <dt>Colour / description</dt><dd>{driver.vehicle_desc || '—'}</dd>
+          <dt>Contact number</dt><dd>{tel ? <a href={`tel:${tel}`}>{driver.phone}</a> : '—'}</dd>
+          <dt>Rating</dt><dd>{driver.rating_count ? `★ ${Number(driver.rating_avg).toFixed(1)} (${driver.rating_count} ride${driver.rating_count === 1 ? '' : 's'})` : 'New driver'}</dd>
+        </dl>
+        {tel && <a className="btn ghost" href={`tel:${tel}`}><Icon name="phone" size={17} />Call driver</a>}
+        {children}
+      </div>
+    </Modal>
+  )
 }

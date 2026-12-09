@@ -23,7 +23,7 @@ export interface DriverProfile {
 }
 export interface DriverCard {
   user_id: string; full_name: string; avatar_url: string | null; vehicle_type: 'trike' | 'motorcycle'; trike_police_number: string | null
-  vehicle_desc: string | null; rating_avg: number | null; rating_count: number
+  vehicle_desc: string | null; phone: string | null; rating_avg: number | null; rating_count: number
   is_online: boolean; is_trusted: boolean; busy: boolean
   latitude: number | null; longitude: number | null; accuracy_m: number | null; updated_at: string | null
 }

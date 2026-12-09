@@ -14,6 +14,9 @@ const STATUS_TEXT: Record<Trip['status'], string> = {
   requested: 'Waiting for the driver to answer', accepted: 'Driver accepted · on the way to pickup', in_progress: 'Ride in progress',
   completed: 'Ride completed', declined: 'The driver declined', cancelled: 'Booking cancelled', expired: 'No answer · request expired',
 }
+// One-tap messages, so a driver never has to type while on the road.
+const DRIVER_QUICK = ['On my way', 'I am at the pickup point', 'Arriving in 2 minutes', 'Please wait, heavy traffic', 'I cannot find you, please wave', 'OK po', 'Please confirm the fare']
+const RIDER_QUICK = ['I am at the pickup point', 'Coming, please wait', 'Where are you now?', 'OK po', 'Please hurry', 'Thank you!']
 const REASONS = ['Unsafe driving', 'Overcharging', 'Rude or threatening behaviour', 'Did not follow the route', 'Not the verified driver', 'Other']
 
 /** One booking: status, people, fare agreed in chat, booking chat and the actions allowed for this viewer. */
@@ -25,7 +28,7 @@ export function TripPanel({ trip, data, view, line }: { trip: Trip; data: AppDat
   const waiting = trip.status === 'requested' && !trip.driver_id
   const card = data.drivers.find(d => d.user_id === trip.driver_id)
   const [messages, setMessages] = useState<TripMessage[]>([])
-  const [draft, setDraft] = useState(''); const [fare, setFare] = useState('')
+  const [draft, setDraft] = useState(''); const [fare, setFare] = useState(''); const [fareOpen, setFareOpen] = useState(false)
   const [rated, setRated] = useState<boolean | null>(null); const [stars, setStars] = useState(5); const [comment, setComment] = useState('')
   const [reporting, setReporting] = useState(false); const [reason, setReason] = useState(REASONS[0]); const [details, setDetails] = useState('')
   const end = useRef<HTMLDivElement>(null)
@@ -46,7 +49,8 @@ export function TripPanel({ trip, data, view, line }: { trip: Trip; data: AppDat
     const poll = setInterval(() => { if (document.visibilityState === 'visible' && navigator.onLine) fetchMessages() }, 10000)
     return () => { clearInterval(poll); supabase.removeChannel(channel) }
   }, [trip.id, fetchMessages])
-  useEffect(() => { end.current?.scrollIntoView({ block: 'nearest' }) }, [messages.length])
+  // Scroll only the message list itself; scrollIntoView also dragged the whole panel down on phones.
+  useEffect(() => { const list = end.current?.parentElement; if (list) list.scrollTop = list.scrollHeight }, [messages.length])
 
   useEffect(() => {
     if (trip.status !== 'completed' || view !== 'rider') return
@@ -62,72 +66,75 @@ export function TripPanel({ trip, data, view, line }: { trip: Trip; data: AppDat
   }
   const fareMine = trip.fare_set_by === me.id
 
+  const canFare = view !== 'family' && ['requested', 'accepted'].includes(trip.status)
+  const person = view === 'driver' ? rider : driver
+  const leg = line && open ? `${fmtDistance(line.distanceM)} ${trip.status === 'accepted' ? 'to pickup' : trip.status === 'in_progress' ? 'to go' : 'trip'}` : ''
+  const send = async (text: string) => {
+    try { await rpc('send_trip_message', { p_trip: trip.id, p_body: text }); await fetchMessages() } catch (e) { toast((e as Error).message, 'error') }
+  }
+
   return (
     <section className={`card trip-panel ${trip.status}`}>
       <header className="trip-head">
-        <span className={`trip-status ${trip.status}`}><i />{waiting ? 'Waiting for a verified driver to accept' : STATUS_TEXT[trip.status]}</span>
+        <span className={`trip-status ${trip.status}`}><i />{waiting ? 'Waiting for a verified driver' : STATUS_TEXT[trip.status]}</span>
         {view === 'family' && <span className="tag">{rider?.full_name ?? 'Family member'}'s ride</span>}
       </header>
 
-      <div className="trip-people">
-        {view !== 'driver' && !waiting && <div className="trip-person">
-          <Avatar name={driver?.full_name} url={driver?.avatar_url} color={PIN[pinKindForRole('driver', card?.vehicle_type)].color} size={46} />
-          <div><b>{driver?.full_name ?? 'Driver'}<span className="verified"><Icon name="shield" size={13} />Verified</span></b>
-            <small>{vehicleName(card?.vehicle_type)} · {vehicleNoLabel(card?.vehicle_type)} <b>{card?.trike_police_number ?? '—'}</b>{card?.vehicle_desc ? ` · ${card.vehicle_desc}` : ''}{card?.rating_count ? ` · ★ ${Number(card.rating_avg).toFixed(1)} (${card.rating_count})` : ''}</small></div>
+      <div className="trip-top">
+        {!(waiting && view !== 'driver') && <div className="trip-person">
+          <Avatar name={person?.full_name} url={person?.avatar_url} color={view === 'driver' ? undefined : PIN[pinKindForRole('driver', card?.vehicle_type)].color} size={40} />
+          <div>{view === 'driver'
+            ? <><b>{rider?.full_name ?? 'Rider'}</b><small>Your rider</small></>
+            : <><b>{driver?.full_name ?? 'Driver'}<span className="verified"><Icon name="shield" size={13} />Verified</span></b>
+              <small>{vehicleName(card?.vehicle_type)} · {vehicleNoLabel(card?.vehicle_type)} <b>{card?.trike_police_number ?? '—'}</b>{card?.vehicle_desc ? ` · ${card.vehicle_desc}` : ''}{card?.rating_count ? ` · ★ ${Number(card.rating_avg).toFixed(1)}` : ''}</small></>}</div>
         </div>}
-        {view === 'driver' && <div className="trip-person">
-          <Avatar name={rider?.full_name} url={rider?.avatar_url} size={46} />
-          <div><b>{rider?.full_name ?? 'Rider'}</b><small>Your rider</small></div>
-        </div>}
+        {view !== 'driver' && card?.phone && <a className="icon-btn" href={`tel:${card.phone.replace(/[^0-9+]/g, '')}`} aria-label={`Call ${driver?.full_name ?? 'the driver'}`} title={`Call ${card.phone}`}><Icon name="phone" size={17} /></a>}
+        <button type="button" className="fare-pill" disabled={!canFare} onClick={() => setFareOpen(o => !o)} aria-expanded={fareOpen} title={canFare ? 'Change the fare' : undefined}>
+          <b>{trip.fare != null ? peso(trip.fare) : 'No fare yet'}</b>
+          <small className={trip.fare_confirmed ? 'ok' : ''}>{trip.fare == null ? 'cash' : trip.fare_confirmed ? 'Agreed · cash' : fareMine ? 'Waiting for reply' : 'Offer'}</small>
+        </button>
       </div>
 
-      <ol className="route">
-        <li><span className="dot a">A</span><div><small>Pickup</small><b>{trip.pickup_label}</b></div></li>
-        <li><span className="dot b">B</span><div><small>Destination</small><b>{trip.dest_label}</b></div></li>
-      </ol>
-      {line && open && <p className="fine"><Icon name="pin" size={13} /> {trip.status === 'accepted' ? 'Driver to pickup' : trip.status === 'in_progress' ? 'To destination' : 'Pickup to destination'}: about {fmtDistance(line.distanceM)} {line.road ? 'by road' : 'in a straight line'}</p>}
-      {trip.note && <p className="note"><Icon name="info" size={15} />{trip.note}</p>}
-
-      <div className="fare-box">
-        <div><small>Fare (cash, agreed in chat)</small>
-          <b>{peso(trip.fare)}</b>
-          {trip.fare != null && <span className={`tag ${trip.fare_confirmed ? 'ok' : ''}`}>{trip.fare_confirmed ? 'Agreed' : fareMine ? 'Waiting for the other person' : 'Offer'}</span>}
-        </div>
-        {view !== 'family' && ['requested', 'accepted'].includes(trip.status) && <div className="fare-actions">
-          {trip.fare != null && !trip.fare_confirmed && !fareMine && <button className="btn primary small" disabled={busy} onClick={() => act('confirm_trip_fare', 'Fare agreed')}>Agree to {peso(trip.fare)}</button>}
-          <form onSubmit={e => { e.preventDefault(); if (fare) act('set_trip_fare', 'Fare offer sent', { p_fare: Number(fare) }).then(ok => ok && setFare('')) }}>
-            <input inputMode="decimal" aria-label="Fare in pesos" placeholder="₱" value={fare} onChange={e => setFare(e.target.value.replace(/[^0-9.]/g, ''))} />
-            <button className="btn ghost small" disabled={busy || !fare}>{trip.fare == null ? 'Offer fare' : 'Change'}</button>
-          </form>
-        </div>}
+      <div className="trip-route">
+        <span className="dot a">A</span><span className="tr-name">{trip.pickup_label}</span><Icon name="chevron" size={14} />
+        <span className="dot b">B</span><span className="tr-name">{trip.dest_label}</span>{leg && <span className="tr-leg">{leg}</span>}
       </div>
+      {trip.note && <p className="trip-note"><Icon name="info" size={14} />{trip.note}</p>}
 
-      {!waiting && <div className="trip-chat">
-        <small className="label">Booking chat{view === 'family' ? ' (read only)' : ''}</small>
-        <div className="trip-chat-list">
-          {!messages.length && <p className="muted">{canChat ? 'Agree on the pickup spot and fare here.' : 'No messages.'}</p>}
-          {messages.map(m => <div key={m.id} className={`mini-bubble ${m.sender_id === me.id ? 'mine' : ''}`}>
-            {m.sender_id !== me.id && <b>{data.people[m.sender_id]?.full_name ?? 'Member'}</b>}<span>{m.body}</span><time>{clock(m.created_at)}</time></div>)}
-          <div ref={end} />
-        </div>
-        {canChat && <form className="composer" onSubmit={e => { e.preventDefault(); sendMessage() }}>
-          <input value={draft} maxLength={500} onChange={e => setDraft(e.target.value)} placeholder={view === 'driver' ? 'Message your rider…' : 'Message the driver…'} aria-label="Booking message" />
-          <button className="btn primary icon" aria-label="Send" disabled={!draft.trim()}><Icon name="send" size={18} /></button>
-        </form>}
-      </div>}
+      {canFare && trip.fare != null && !trip.fare_confirmed && !fareMine && <button className="btn primary small" disabled={busy} onClick={() => act('confirm_trip_fare', 'Fare agreed')}><Icon name="check" size={15} />Agree to {peso(trip.fare)}</button>}
+      {canFare && (fareOpen || trip.fare == null) && <form className="fare-edit" onSubmit={e => { e.preventDefault(); if (fare) act('set_trip_fare', 'Fare offer sent', { p_fare: Number(fare) }).then(ok => { if (ok) { setFare(''); setFareOpen(false) } }) }}>
+        <input inputMode="decimal" aria-label="Fare in pesos" placeholder="New fare in ₱" value={fare} onChange={e => setFare(e.target.value.replace(/[^0-9.]/g, ''))} />
+        <button className="btn ghost small" disabled={busy || !fare}>{trip.fare == null ? 'Offer fare' : 'Send new offer'}</button>
+      </form>}
 
       <div className="trip-actions">
         {view === 'driver' && trip.status === 'requested' && <>
-          <button className="btn ghost" disabled={busy} onClick={() => act('respond_trip', 'Request declined', { p_accept: false })}>Decline</button>
           <button className="btn primary" disabled={busy} onClick={() => act('respond_trip', 'Ride accepted', { p_accept: true })}><Icon name="check" size={18} />Accept ride</button>
+          <button className="btn ghost" disabled={busy} onClick={() => act('respond_trip', 'Request declined', { p_accept: false })}>Decline</button>
         </>}
-        {view !== 'family' && trip.status === 'accepted' && <button className="btn primary" disabled={busy} onClick={() => act('start_trip', 'Ride started')}><Icon name="trike" size={18} />{view === 'driver' ? 'Rider is on board · start' : "I'm on board · start ride"}</button>}
-        {view === 'rider' && trip.status === 'in_progress' && <button className="btn success big" disabled={busy} onClick={() => act('complete_trip', 'Your family was told you arrived safely')}><Icon name="check" size={20} />I arrived safely</button>}
-        {view === 'driver' && trip.status === 'in_progress' && <button className="btn ghost" disabled={busy} onClick={() => act('complete_trip', 'Ride finished')}>Finish ride</button>}
+        {view !== 'family' && trip.status === 'accepted' && <button className="btn primary" disabled={busy} onClick={() => act('start_trip', 'Ride started')}><Icon name="trike" size={18} />{view === 'driver' ? 'Rider on board · start' : "I'm on board · start"}</button>}
+        {view === 'rider' && trip.status === 'in_progress' && <button className="btn success" disabled={busy} onClick={() => act('complete_trip', 'Your family was told you arrived safely')}><Icon name="check" size={20} />I arrived safely</button>}
+        {view === 'driver' && trip.status === 'in_progress' && <button className="btn primary" disabled={busy} onClick={() => act('complete_trip', 'Ride finished')}><Icon name="check" size={18} />Finish ride</button>}
         {view !== 'family' && ['requested', 'accepted'].includes(trip.status) && !(view === 'driver' && trip.status === 'requested') &&
-          <button className="btn ghost danger" disabled={busy} onClick={() => act('cancel_trip', 'Booking cancelled')}>Cancel booking</button>}
-        {view !== 'driver' && !!trip.driver_id && <button className="btn ghost small" onClick={() => setReporting(true)}><Icon name="flag" size={15} />Report driver</button>}
+          <button className="btn ghost danger" disabled={busy} onClick={() => act('cancel_trip', 'Booking cancelled')}>Cancel</button>}
+        {view !== 'driver' && !!trip.driver_id && <button className="icon-btn" aria-label="Report driver" title="Report driver" onClick={() => setReporting(true)}><Icon name="flag" size={17} /></button>}
       </div>
+
+      {!waiting && (canChat || messages.length > 0) && <div className="trip-chat">
+        {messages.length > 0 && <div className="trip-chat-list">
+          {messages.map(m => <div key={m.id} className={`mini-bubble ${m.sender_id === me.id ? 'mine' : ''}`}><span>{m.body}</span><time>{clock(m.created_at)}</time></div>)}
+          <div ref={end} />
+        </div>}
+        {canChat && <>
+          <div className="quick-row" role="group" aria-label="Quick messages">
+            {(view === 'driver' ? DRIVER_QUICK : RIDER_QUICK).map(q => <button type="button" key={q} onClick={() => send(q)}>{q}</button>)}
+          </div>
+          <form className="composer" onSubmit={e => { e.preventDefault(); sendMessage() }}>
+            <input value={draft} maxLength={500} onChange={e => setDraft(e.target.value)} placeholder={view === 'driver' ? 'Message your rider…' : 'Message the driver…'} aria-label="Booking message" />
+            <button className="btn primary icon" aria-label="Send" disabled={!draft.trim()}><Icon name="send" size={18} /></button>
+          </form>
+        </>}
+      </div>}
 
       {view === 'rider' && trip.status === 'completed' && rated === false && <div className="rate-box">
         <b>How was your ride with {driver?.full_name ?? 'the driver'}?</b>

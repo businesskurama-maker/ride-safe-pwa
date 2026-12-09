@@ -76,7 +76,7 @@ function Verification({ data }: { data: AppData }) {
               <button type="button" className={vtype === 'motorcycle' ? 'on' : ''} aria-pressed={vtype === 'motorcycle'} onClick={() => setVtype('motorcycle')}>Single motorcycle</button>
             </div>
             <label>{vtype === 'trike' ? 'Trike police number' : 'Motorcycle plate number'}<input required maxLength={20} value={trike} onChange={e => setTrike(e.target.value)} /></label>
-            <label>Mobile number<input required type="tel" minLength={7} maxLength={20} value={phone} onChange={e => setPhone(e.target.value)} placeholder="09XX XXX XXXX" /></label>
+            <label>Mobile number (riders can see and call this)<input required type="tel" minLength={7} maxLength={20} value={phone} onChange={e => setPhone(e.target.value)} placeholder="09XX XXX XXXX" /></label>
             <label>Vehicle description (optional)<input maxLength={80} value={vehicle} onChange={e => setVehicle(e.target.value)} placeholder="e.g. Blue Honda TMX" /></label>
           </div>
           <div className="verify-col">
@@ -139,14 +139,14 @@ export function DriverPage({ data, geo, now }: { data: AppData; geo: GeoShare; n
 
   return (
     <MapPage map={map} sheetTitle={current ? 'Your trip' : 'Bookings'} sheetBadge={current ? undefined : String(offers.length)}>
-      <div className={`card share-card ${dp.is_online ? 'on' : ''}`}>
+      {!current && <div className={`card share-card ${dp.is_online ? 'on' : ''}`}>
         <span className="share-icon orange"><Icon name="trike" /></span>
         <div className="share-text"><b>{dp.is_online ? 'Online' : 'Offline'}</b>
           <small>{dp.is_online ? geo.message || 'Keep this app open so your position stays live.' : 'Go online to see bookings and appear on the riders’ map.'}</small></div>
         {dp.is_online
           ? <button className="btn ghost small" disabled={busy || !!current} onClick={goOffline}>Go offline</button>
           : <button className="btn primary small" disabled={busy} onClick={goOnline}>Go online</button>}
-      </div>
+      </div>}
       {dp.is_online && geo.status !== 'sharing' && <div className="note error">{geo.message || 'Your location is not being shared.'} <button className="link inline" onClick={geo.start}>Allow location</button></div>}
 
       {current && <TripPanel trip={current} data={data} view="driver" line={line} />}

@@ -14,6 +14,7 @@ export interface MapPerson {
   avatarUrl?: string | null
   lat: number; lng: number; accuracy: number | null; updatedAt: string | null
   state: LocState
+  noInfo?: boolean          // the page shows its own details window for this pin (drivers)
 }
 export interface MapRoute { coords: [number, number][]; color: string; dashed?: boolean }
 export interface MapPin { id: string; lat: number; lng: number; label: string; kind: 'pickup' | 'dest' | 'place' }
@@ -60,7 +61,9 @@ function pinElement(p: MapPerson, selected: boolean): HTMLDivElement {
 export function MapView({ people, pins = [], route = null, selectedId, onSelect, onMapTap, title, emptyHint, now }: Props) {
   const el = useRef<HTMLDivElement>(null)
   const mapRef = useRef<maplibregl.Map | null>(null)
-  const markers = useRef<maplibregl.Marker[]>([])
+  const markers = useRef(new Map<string, { marker: maplibregl.Marker; key: string }>())
+  const [infoId, setInfoId] = useState<string | null>(null)
+  const infoRef = useRef(setInfoId); infoRef.current = setInfoId
   const fitted = useRef(false)
   const tapRef = useRef(onMapTap); tapRef.current = onMapTap
   const selectRef = useRef(onSelect); selectRef.current = onSelect
@@ -76,6 +79,8 @@ export function MapView({ people, pins = [], route = null, selectedId, onSelect,
       map = new maplibregl.Map({
         container: el.current, style: DARK_MAP_STYLE as unknown as maplibregl.StyleSpecification,
         center: [125.0040, 11.2433], zoom: 13, maxZoom: 19.5, pitch: PITCH, bearing: BEARING, maxPitch: 60,
+        // Phones have 3x screens; drawing the tilted map at full density is what made it lag.
+        pixelRatio: Math.min(window.devicePixelRatio || 1, 1.5), fadeDuration: 0, refreshExpiredTiles: false, maxTileCacheSize: 60,
         attributionControl: false, dragRotate: false, pitchWithRotate: false, touchPitch: false,
       })
     } catch { setFailed(true); return }
@@ -101,7 +106,7 @@ export function MapView({ people, pins = [], route = null, selectedId, onSelect,
     mapRef.current = map
     const ro = new ResizeObserver(() => map.resize())
     ro.observe(el.current)
-    return () => { ro.disconnect(); markers.current.forEach(m => m.remove()); markers.current = []; map.remove(); mapRef.current = null; fitted.current = false; setReady(false) }
+    return () => { ro.disconnect(); markers.current.forEach(m => m.marker.remove()); markers.current.clear(); map.remove(); mapRef.current = null; fitted.current = false; setReady(false) }
   }, [])
 
   // Everything that affects drawing, so we only redraw when something changed.
@@ -125,13 +130,21 @@ export function MapView({ people, pins = [], route = null, selectedId, onSelect,
       setSpread(prev => (prev === members ? prev : members))
 
       const acc: unknown[] = [], links: unknown[] = [], real: unknown[] = []
-      markers.current.forEach(m => m.remove()); markers.current = []
-      for (const pin of pins) {
+      // Markers are kept and moved, not rebuilt: rebuilding every pin on each GPS update was a main cause of lag.
+      const keep = new Set<string>()
+      const place = (id: string, key: string, lngLat: [number, number], anchor: 'center' | 'bottom', build: () => HTMLElement) => {
+        keep.add(id)
+        const old = markers.current.get(id)
+        if (old && old.key === key) { old.marker.setLngLat(lngLat); return }
+        old?.marker.remove()
+        markers.current.set(id, { key, marker: new maplibregl.Marker({ element: build(), anchor }).setLngLat(lngLat).addTo(map) })
+      }
+      for (const pin of pins) place('pin:' + pin.id, `${pin.kind}|${pin.label}`, [pin.lng, pin.lat], 'center', () => {
         const node = document.createElement('div')
         node.className = `place-pin ${pin.kind}`
         node.innerHTML = `<b>${pin.kind === 'pickup' ? 'A' : pin.kind === 'dest' ? 'B' : '★'}</b><span>${escapeHtml(pin.label)}</span>`
-        markers.current.push(new maplibregl.Marker({ element: node, anchor: 'center' }).setLngLat([pin.lng, pin.lat]).addTo(map))
-      }
+        return node
+      })
       people.forEach((p, i) => {
         const color = PIN[p.kind].color
         const shown = positions.get(i)
@@ -141,28 +154,25 @@ export function MapView({ people, pins = [], route = null, selectedId, onSelect,
           links.push({ type: 'Feature', properties: { color }, geometry: { type: 'LineString', coordinates: [[p.lng, p.lat], [shown.lng, shown.lat]] } })
           real.push({ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [p.lng, p.lat] } })
         }
-        const node = pinElement(p, p.id === selectedId)
-        const popup = new maplibregl.Popup({ offset: 74, closeButton: false, maxWidth: '240px' }).setHTML(
-          `<div class="map-popup"><b>${escapeHtml(p.name)}</b><small>${escapeHtml(p.subtitle)}</small>` +
-          `<small class="st ${p.state}">${STATE_LABEL[p.state]} · ${escapeHtml(timeAgo(p.updatedAt, Date.now()))}</small>` +
-          (p.accuracy != null ? `<small>GPS accuracy about ${Math.round(p.accuracy)} m</small>` : '') +
-          (shown ? '<small>Shown slightly apart from others here. The dashed line points to the reported position.</small>' : '') + '</div>')
-        const marker = new maplibregl.Marker({ element: node, anchor: 'bottom' })
-          .setLngLat(shown ? [shown.lng, shown.lat] : [p.lng, p.lat]).setPopup(popup).addTo(map)
-        const choose = (e: Event) => { e.stopPropagation(); selectRef.current?.(p.id); if (!popup.isOpen()) marker.togglePopup() }
-        node.addEventListener('click', choose)
-        node.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') choose(e) })
-        if (p.id === selectedId) { node.style.zIndex = '5'; marker.togglePopup() }
-        markers.current.push(marker)
+        const sel = p.id === selectedId
+        place('p:' + p.id, `${p.kind}|${p.state}|${sel}|${p.name}|${p.label ?? ''}|${p.avatarUrl?.length ?? 0}`, shown ? [shown.lng, shown.lat] : [p.lng, p.lat], 'bottom', () => {
+          const node = pinElement(p, sel)
+          const choose = (e: Event) => { e.stopPropagation(); selectRef.current?.(p.id); infoRef.current(p.id) }
+          node.addEventListener('click', choose)
+          node.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') choose(e) })
+          if (sel) node.style.zIndex = '5'
+          return node
+        })
       })
+      for (const [id, m] of markers.current) if (!keep.has(id)) { m.marker.remove(); markers.current.delete(id) }
       ;(map.getSource('acc') as maplibregl.GeoJSONSource | undefined)?.setData({ type: 'FeatureCollection', features: acc } as never)
       ;(map.getSource('links') as maplibregl.GeoJSONSource | undefined)?.setData({ type: 'FeatureCollection', features: links } as never)
       ;(map.getSource('real') as maplibregl.GeoJSONSource | undefined)?.setData({ type: 'FeatureCollection', features: real } as never)
     }
     draw()
-    map.on('zoomend', draw); map.on('dragend', draw)
+    map.on('zoomend', draw)
     if (!fitted.current && people.length + pins.length) { fitted.current = true; fit(false) }
-    return () => { map.off('zoomend', draw); map.off('dragend', draw) }
+    return () => { map.off('zoomend', draw) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [signature, ready])
 
@@ -171,20 +181,30 @@ export function MapView({ people, pins = [], route = null, selectedId, onSelect,
     const pts: [number, number][] = [...people.map(p => [p.lng, p.lat] as [number, number]), ...pins.map(p => [p.lng, p.lat] as [number, number])]
     if (!map || !pts.length) return
     const bounds = pts.reduce((b, pt) => b.extend(pt), new maplibregl.LngLatBounds(pts[0], pts[0]))
-    map.fitBounds(bounds, { padding: { top: 110, bottom: 70, left: 70, right: 70 }, maxZoom: 16.5, pitch: PITCH, bearing: BEARING, duration: animate ? 600 : 0 })
+    const box = map.getContainer(), phone = window.innerWidth <= 860 && window.innerHeight > window.innerWidth
+    // On phones the pull-up panel covers the lower part of the map, so fit into the part that is visible.
+    map.fitBounds(bounds, { padding: phone ? { top: 96, bottom: Math.round(box.clientHeight * 0.5) + 20, left: 44, right: 44 } : { top: 110, bottom: 70, left: 70, right: 70 }, maxZoom: 16.5, pitch: PITCH, bearing: BEARING, duration: animate ? 600 : 0 })
   }
 
   useEffect(() => {
     const p = people.find(x => x.id === selectedId), map = mapRef.current
+    if (selectedId) setInfoId(selectedId)
     if (p && map && ready && !map.getBounds().contains([p.lng, p.lat])) map.easeTo({ center: [p.lng, p.lat], duration: 500 })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedId, ready])
 
+  const info = people.find(x => x.id === infoId && !x.noInfo)
   return (
     <div className="map-frame">
       <div className="map-canvas" ref={el} role="application" aria-label={title} />
       <div className="map-chip top-left"><span className="live-dot" />{title}</div>
       {spread > 0 && <div className="map-chip top-right" role="status">{spread} at the same spot · shown apart</div>}
+      {info && <div className="map-info" role="status">
+        <button className="map-info-x" aria-label="Close" onClick={() => setInfoId(null)}><Icon name="x" size={14} /></button>
+        <b>{info.name}</b><small>{info.subtitle}</small>
+        <small className={`st ${info.state}`}>{STATE_LABEL[info.state]} · {timeAgo(info.updatedAt, now)}</small>
+        {info.accuracy != null && <small>GPS accuracy about {Math.round(info.accuracy)} m{info.accuracy > 100 ? ' (weak signal)' : ''}</small>}
+      </div>}
       {failed
         ? <div className="map-empty"><Icon name="alert" size={26} /><b>The map cannot be drawn on this device</b><span>This browser does not support the map graphics. Your family list and chat still work.</span></div>
         : people.length + pins.length > 0
