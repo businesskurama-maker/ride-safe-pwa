@@ -75,3 +75,12 @@ test('a cluster near the map edge stays inside the map', () => {
     assert.ok(p.x >= 0 && p.x <= 380 && p.y >= 0 && p.y <= 510)
   }
 })
+
+test('wider spacing for the larger role pins keeps them fully apart', () => {
+  for (const n of [2, 3, 6]) {
+    const map = fakeMap({ w: 900, h: 700, dx: 450, dy: 350 })
+    const r = spreadOverlappingPins(Array.from({ length: n }, (_, i) => P('m' + i)), map, 70, 76)
+    assert.equal(r.positions.size, n)
+    allApart([...r.positions.values()].map(p => px(map, p)), 74)
+  }
+})

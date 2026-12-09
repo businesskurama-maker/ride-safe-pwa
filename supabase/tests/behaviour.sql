@@ -131,9 +131,10 @@ select t.login('drv');
 do $$ begin
   perform public.complete_onboarding('driver','Driver One');
   assert t.fails('select public.set_driver_online(true)'), 'unverified driver cannot go online';
-  assert t.fails(format($q$select public.submit_driver_verification('T-123','09171234567','Blue trike','%s/a.jpg','%s/b.jpg','%s/c.jpg', true)$q$, t.uid('pa'), t.uid('pa'), t.uid('pa'))), 'cannot reference another user''s files';
-  assert t.fails(format($q$select public.submit_driver_verification('T-123','09171234567','Blue trike','%s/a.jpg','%s/b.jpg','%s/c.jpg', false)$q$, auth.uid(), auth.uid(), auth.uid())), 'consent required';
-  perform public.submit_driver_verification('t-123','09171234567','Blue trike', auth.uid()||'/a.jpg', auth.uid()||'/b.jpg', auth.uid()||'/c.jpg', true);
+  assert t.fails(format($q$select public.submit_driver_verification('trike','T-123','09171234567','Blue trike','%s/a.jpg','%s/b.jpg','%s/c.jpg', true)$q$, t.uid('pa'), t.uid('pa'), t.uid('pa'))), 'cannot reference another user''s files';
+  assert t.fails(format($q$select public.submit_driver_verification('trike','T-123','09171234567','Blue trike','%s/a.jpg','%s/b.jpg','%s/c.jpg', false)$q$, auth.uid(), auth.uid(), auth.uid())), 'consent required';
+  assert t.fails(format($q$select public.submit_driver_verification('car','T-1','09171234567','x','%s/a.jpg','%s/b.jpg','%s/c.jpg', true)$q$, auth.uid(), auth.uid(), auth.uid())), 'unknown vehicle type rejected';
+  perform public.submit_driver_verification('motorcycle','t-123','09171234567','Blue trike', auth.uid()||'/a.jpg', auth.uid()||'/b.jpg', auth.uid()||'/c.jpg', true);
   assert (select status from public.driver_profiles) = 'pending', 'pending after submit';
   assert t.fails($q$update public.driver_profiles set status='verified'$q$), 'driver cannot self-verify';
   assert t.fails(format($q$select public._admin_review_driver(%L,'approve',null,'dinkykongsupport@gmail.com')$q$, auth.uid())), 'review is server-only';
@@ -169,7 +170,7 @@ do $$ begin
   assert (select count(*) from public.locations) = 1, 'passenger sees online driver only';
   assert (select count(*) from public.profiles) = 2, 'passenger sees self + verified driver';
   perform public.set_trusted_driver(t.uid('drv'), true);
-  assert (select is_trusted from public.list_drivers()), 'trusted flag';
+  assert (select is_trusted and vehicle_type = 'motorcycle' from public.list_drivers()), 'trusted flag + vehicle type';
   insert into public.saved_places(kind,label,latitude,longitude) values ('home','Home',11.2,125.0);
   assert t.fails(format($q$insert into public.saved_places(user_id,label,latitude,longitude) values (%L,'x',1,1)$q$, t.uid('pa'))), 'cannot save places for others';
 end $$;

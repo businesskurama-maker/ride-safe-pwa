@@ -14,6 +14,7 @@ import { DriverPage } from './pages/Driver'
 import { FamilyPage } from './pages/Family'
 import { LiveMap } from './pages/LiveMap'
 import { Rides } from './pages/Rides'
+import { Preview } from './pages/Preview'
 import { Settings } from './pages/Settings'
 
 type View = 'map' | 'family' | 'chat' | 'rides' | 'settings'
@@ -110,7 +111,8 @@ export default function App() {
   }, [])
 
   let screen
-  if (!isConfigured) screen = <div className="setup"><div className="card setup-card"><h1>Setup needed</h1><p className="muted">Add VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY to this deployment, then rebuild.</p></div></div>
+  if (new URLSearchParams(window.location.search).get('preview') === 'map') screen = <Preview />
+  else if (!isConfigured) screen = <div className="setup"><div className="card setup-card"><h1>Setup needed</h1><p className="muted">Add VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY to this deployment, then rebuild.</p></div></div>
   else if (booting) screen = <Splash text="Starting RIDE-SAFE…" />
   else if (!session) screen = <Auth />
   else if (!data.profile) screen = data.loading ? <Splash text="Loading your account…" />

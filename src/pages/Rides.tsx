@@ -4,6 +4,7 @@ import type { GeoShare } from '../hooks'
 import { rpc, supabase } from '../lib/supabase'
 import { ACTIVE_TRIP, type DriverCard, type SavedPlace } from '../lib/types'
 import { distanceM, fmtDistance } from '../lib/util'
+import { PIN, pinKindForRole, vehicleName, vehicleNoLabel } from '../lib/roles'
 import { Avatar } from '../components/Avatar'
 import { Icon, type IconName } from '../components/Icons'
 import { MapView, type MapPin } from '../components/MapView'
@@ -91,9 +92,9 @@ export function Rides({ data, geo, now }: { data: AppData; geo: GeoShare; now: n
           {chosen && <form className="card book-card" onSubmit={book}>
             <header><h3>Book this driver</h3><button type="button" className="icon-btn" aria-label="Close" onClick={() => setDriverId(null)}><Icon name="x" /></button></header>
             <div className="trip-person">
-              <Avatar name={chosen.full_name} url={chosen.avatar_url} color="#FF8A1F" size={46} />
+              <Avatar name={chosen.full_name} url={chosen.avatar_url} color={PIN[pinKindForRole('driver', chosen.vehicle_type)].color} size={46} />
               <div><b>{chosen.full_name}<span className="verified"><Icon name="shield" size={13} />Verified</span></b>
-                <small>Trike no. <b>{chosen.trike_police_number ?? '—'}</b>{chosen.vehicle_desc ? ` · ${chosen.vehicle_desc}` : ''}{chosen.rating_count ? ` · ★ ${Number(chosen.rating_avg).toFixed(1)} (${chosen.rating_count})` : ' · New driver'}</small></div>
+                <small>{vehicleName(chosen.vehicle_type)} · {vehicleNoLabel(chosen.vehicle_type)} <b>{chosen.trike_police_number ?? '—'}</b>{chosen.vehicle_desc ? ` · ${chosen.vehicle_desc}` : ''}{chosen.rating_count ? ` · ★ ${Number(chosen.rating_avg).toFixed(1)} (${chosen.rating_count})` : ' · New driver'}</small></div>
             </div>
             <span className="label">Where to?</span>
             <div className="chips">
@@ -113,9 +114,9 @@ export function Rides({ data, geo, now }: { data: AppData; geo: GeoShare; now: n
               {drivers.map(({ d, dist }) => (
                 <div key={d.user_id} className={`member-row as-div ${driverId === d.user_id ? 'on' : ''}`}>
                   <button className="row-main" onClick={() => setDriverId(d.user_id)}>
-                    <Avatar name={d.full_name} url={d.avatar_url} color="#FF8A1F" size={38} />
+                    <Avatar name={d.full_name} url={d.avatar_url} color={PIN[pinKindForRole('driver', d.vehicle_type)].color} size={38} />
                     <span className="member-main"><b>{d.full_name}</b>
-                      <small>No. {d.trike_police_number ?? '—'} · {d.rating_count ? `★ ${Number(d.rating_avg).toFixed(1)}` : 'New'}{dist != null ? ` · ${fmtDistance(dist)}` : ''}</small></span>
+                      <small>{vehicleName(d.vehicle_type)} · {d.trike_police_number ?? '—'} · {d.rating_count ? `★ ${Number(d.rating_avg).toFixed(1)}` : 'New'}{dist != null ? ` · ${fmtDistance(dist)}` : ''}</small></span>
                     <span className={`pill ${d.busy ? 'recent' : d.is_online ? 'live' : 'off'}`}><i />{d.busy ? 'On a trip' : d.is_online ? 'Online' : 'Offline'}</span>
                   </button>
                   <button className={`icon-btn star ${d.is_trusted ? 'on' : ''}`} disabled={busy} aria-pressed={d.is_trusted} aria-label={d.is_trusted ? `Remove ${d.full_name} from trusted drivers` : `Save ${d.full_name} as a trusted driver`} onClick={() => toggleTrust(d)}><Icon name="star" size={18} fill={d.is_trusted} /></button>

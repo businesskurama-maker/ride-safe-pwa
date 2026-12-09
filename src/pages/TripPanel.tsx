@@ -3,6 +3,7 @@ import type { AppData } from '../data'
 import { rpc, supabase } from '../lib/supabase'
 import type { Trip, TripMessage } from '../lib/types'
 import { clock, peso } from '../lib/util'
+import { PIN, pinKindForRole, vehicleName, vehicleNoLabel } from '../lib/roles'
 import { Avatar } from '../components/Avatar'
 import { Icon } from '../components/Icons'
 import { Modal, useAction, useToast } from '../components/ui'
@@ -67,9 +68,9 @@ export function TripPanel({ trip, data, view }: { trip: Trip; data: AppData; vie
 
       <div className="trip-people">
         {view !== 'driver' && <div className="trip-person">
-          <Avatar name={driver?.full_name} url={driver?.avatar_url} color="#FF8A1F" size={46} />
+          <Avatar name={driver?.full_name} url={driver?.avatar_url} color={PIN[pinKindForRole('driver', card?.vehicle_type)].color} size={46} />
           <div><b>{driver?.full_name ?? 'Driver'}<span className="verified"><Icon name="shield" size={13} />Verified</span></b>
-            <small>Trike no. <b>{card?.trike_police_number ?? '—'}</b>{card?.vehicle_desc ? ` · ${card.vehicle_desc}` : ''}{card?.rating_count ? ` · ★ ${Number(card.rating_avg).toFixed(1)} (${card.rating_count})` : ''}</small></div>
+            <small>{vehicleName(card?.vehicle_type)} · {vehicleNoLabel(card?.vehicle_type)} <b>{card?.trike_police_number ?? '—'}</b>{card?.vehicle_desc ? ` · ${card.vehicle_desc}` : ''}{card?.rating_count ? ` · ★ ${Number(card.rating_avg).toFixed(1)} (${card.rating_count})` : ''}</small></div>
         </div>}
         {view === 'driver' && <div className="trip-person">
           <Avatar name={rider?.full_name} url={rider?.avatar_url} size={46} />

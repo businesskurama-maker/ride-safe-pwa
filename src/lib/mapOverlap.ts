@@ -15,7 +15,7 @@ export interface OverlapResult {
   members: number
 }
 
-export function spreadOverlappingPins(points: OverlapPoint[], map: OverlapMap, threshold = 56): OverlapResult {
+export function spreadOverlappingPins(points: OverlapPoint[], map: OverlapMap, threshold = 56, spacing = 58): OverlapResult {
   const raw = points.map(p => map.latLngToContainerPoint([p.lat, p.lng]))
   const parent = raw.map((_, i) => i)
   const root = (i: number): number => { while (parent[i] !== i) { parent[i] = parent[parent[i]]; i = parent[i] } return i }
@@ -36,8 +36,8 @@ export function spreadOverlappingPins(points: OverlapPoint[], map: OverlapMap, t
     const cy0 = indexes.reduce((s, i) => s + raw[i].y, 0) / indexes.length
     if (cx0 < -60 || cx0 > size.x + 60 || cy0 < -60 || cy0 > size.y + 60) continue // off-screen: skip
     const n = indexes.length
-    // Radius keeps neighbouring 46px avatars at least ~58px apart on the ring.
-    const ideal = n === 2 ? 34 : Math.max(40, Math.ceil(58 / (2 * Math.sin(Math.PI / n))))
+    // Radius keeps neighbouring pins at least `spacing` pixels apart on the ring.
+    const ideal = n === 2 ? Math.ceil(spacing / 2) + 5 : Math.max(40, Math.ceil(spacing / (2 * Math.sin(Math.PI / n))))
     const radius = Math.min(ideal, Math.max(28, Math.min(size.x, size.y) / 2 - 30))
     const clamp = (v: number, limit: number) => {
       const margin = radius + 28

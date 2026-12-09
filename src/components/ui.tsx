@@ -1,7 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
 import type { AppData } from '../data'
 import type { GeoShare } from '../hooks'
-import { locState, memberColor, STATE_LABEL, type LocState } from '../lib/util'
+import { locState, STATE_LABEL, type LocState } from '../lib/util'
+import { PIN, pinKindForRelation, pinKindForRole, vehicleNoLabel, type PinKind } from '../lib/roles'
 import { ACTIVE_TRIP, RELATION_LABEL, type Member } from '../lib/types'
 import type { MapPerson } from './MapView'
 import { Icon } from './Icons'
@@ -78,15 +79,15 @@ export function SharingCard({ geo, canStop, onStop }: { geo: GeoShare; canStop: 
 }
 
 // ── Shared derivations ────────────────────────────────────────────────────
-export interface CirclePerson { member: Member; name: string; color: string; label?: string; state: LocState; updatedAt: string | null; accuracy: number | null }
+export interface CirclePerson { member: Member; name: string; kind: PinKind; color: string; label?: string; state: LocState; updatedAt: string | null; accuracy: number | null }
 
 export function circlePeople(data: AppData, now: number): CirclePerson[] {
   return [...data.members]
     .sort((a, b) => (a.relation === 'parent' ? 0 : 1) - (b.relation === 'parent' ? 0 : 1) || a.joined_at.localeCompare(b.joined_at))
-    .map((member, i) => {
+    .map(member => {
       const loc = data.locations.find(l => l.user_id === member.user_id)
       return {
-        member, name: member.profile?.full_name ?? 'Family member', color: memberColor(i),
+        member, name: member.profile?.full_name ?? 'Family member', kind: pinKindForRelation(member.relation), color: PIN[pinKindForRelation(member.relation)].color,
         label: member.relation === 'parent' ? 'P' : undefined,
         state: locState(loc, now), updatedAt: loc?.latitude != null ? loc.updated_at : null, accuracy: loc?.accuracy_m ?? null,
       }
@@ -102,17 +103,18 @@ export function mapPeople(data: AppData, now: number, opts: { drivers: boolean }
     const loc = locOf(p.id); if (!loc || out.has(p.id)) return
     out.set(p.id, { ...p, lat: loc.latitude!, lng: loc.longitude!, accuracy: loc.accuracy_m, updatedAt: loc.updated_at, state: locState(loc, now) })
   }
+  const driverKind = (id: string): PinKind => pinKindForRole('driver', data.drivers.find(d => d.user_id === id)?.vehicle_type)
   for (const c of circlePeople(data, now))
-    add({ id: c.member.user_id, name: c.name, subtitle: RELATION_LABEL[c.member.relation] + (c.member.user_id === me.id ? ' · You' : ''), label: c.label, avatarUrl: c.member.profile?.avatar_url, color: c.color, kind: 'member' })
+    add({ id: c.member.user_id, name: c.name, subtitle: RELATION_LABEL[c.member.relation] + (c.member.user_id === me.id ? ' · You' : ''), label: c.label, avatarUrl: c.member.profile?.avatar_url, kind: c.kind })
   if (!data.members.length && me.role !== 'driver')
-    add({ id: me.id, name: me.full_name, subtitle: 'You', avatarUrl: me.avatar_url, color: memberColor(0), kind: 'member' })
+    add({ id: me.id, name: me.full_name, subtitle: 'You', avatarUrl: me.avatar_url, kind: pinKindForRole(me.role) })
   for (const t of data.trips.filter(t => ACTIVE_TRIP.includes(t.status))) {
     const d = data.people[t.driver_id], r = data.people[t.rider_id]
-    if (d && t.driver_id !== me.id) add({ id: d.id, name: d.full_name, subtitle: `Verified driver · ride for ${r?.full_name ?? 'rider'}`, color: '#FF8A1F', kind: 'driver' })
-    if (r && t.driver_id === me.id) add({ id: r.id, name: r.full_name, subtitle: 'Your rider', avatarUrl: r.avatar_url, color: '#19B5FE', kind: 'rider' })
+    if (d && t.driver_id !== me.id) add({ id: d.id, name: d.full_name, subtitle: `Verified driver · ride for ${r?.full_name ?? 'rider'}`, avatarUrl: d.avatar_url, kind: driverKind(d.id) })
+    if (r && t.driver_id === me.id) add({ id: r.id, name: r.full_name, subtitle: 'Your rider', avatarUrl: r.avatar_url, kind: pinKindForRole(r.role) })
   }
-  if (me.role === 'driver') add({ id: me.id, name: me.full_name, subtitle: 'You', color: '#FF8A1F', kind: 'driver' })
+  if (me.role === 'driver') add({ id: me.id, name: me.full_name, subtitle: 'You', avatarUrl: me.avatar_url, kind: pinKindForRole('driver', data.driverProfile?.vehicle_type) })
   if (opts.drivers) for (const d of data.drivers) if (d.is_online)
-    add({ id: d.user_id, name: d.full_name, subtitle: `Verified driver · trike no. ${d.trike_police_number ?? 'n/a'}${d.busy ? ' · on a trip' : ''}`, color: '#FF8A1F', kind: 'driver' })
+    add({ id: d.user_id, name: d.full_name, subtitle: `Verified driver · ${vehicleNoLabel(d.vehicle_type).toLowerCase()} ${d.trike_police_number ?? 'n/a'}${d.busy ? ' · on a trip' : ''}`, avatarUrl: d.avatar_url, kind: pinKindForRole('driver', d.vehicle_type) })
   return [...out.values()]
 }
