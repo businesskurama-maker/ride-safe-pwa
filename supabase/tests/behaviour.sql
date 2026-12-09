@@ -134,8 +134,11 @@ do $$ begin
   assert t.fails(format($q$select public.submit_driver_verification('trike','T-123','09171234567','Blue trike','%s/a.jpg','%s/b.jpg','%s/c.jpg', true)$q$, t.uid('pa'), t.uid('pa'), t.uid('pa'))), 'cannot reference another user''s files';
   assert t.fails(format($q$select public.submit_driver_verification('trike','T-123','09171234567','Blue trike','%s/a.jpg','%s/b.jpg','%s/c.jpg', false)$q$, auth.uid(), auth.uid(), auth.uid())), 'consent required';
   assert t.fails(format($q$select public.submit_driver_verification('car','T-1','09171234567','x','%s/a.jpg','%s/b.jpg','%s/c.jpg', true)$q$, auth.uid(), auth.uid(), auth.uid())), 'unknown vehicle type rejected';
+  assert t.fails(format($q$select public.submit_driver_verification('motorcycle','t-123','09171234567','Blue trike','%s/a.jpg','%s/b.jpg','%s/c.jpg', true)$q$, auth.uid(), auth.uid(), auth.uid())), 'selfie required before sending documents';
+  perform public.update_my_profile('Driver One', 'data:image/webp;base64,AAAA');
   perform public.submit_driver_verification('motorcycle','t-123','09171234567','Blue trike', auth.uid()||'/a.jpg', auth.uid()||'/b.jpg', auth.uid()||'/c.jpg', true);
   assert (select status from public.driver_profiles) = 'pending', 'pending after submit';
+  assert t.fails($q$select public.update_my_profile('Driver One', null)$q$), 'driver cannot remove the selfie';
   assert t.fails($q$update public.driver_profiles set status='verified'$q$), 'driver cannot self-verify';
   assert t.fails(format($q$select public._admin_review_driver(%L,'approve',null,'dinkykongsupport@gmail.com')$q$, auth.uid())), 'review is server-only';
   assert t.fails(format($q$select public.redeem_pairing_code(%L)$q$, 'AAAAAAAAAAAAAAAA')), 'drivers cannot join families';
@@ -287,6 +290,50 @@ end $$;
 select t.login('kid'); do $$ begin assert t.fails($q$select public.change_my_role('parent')$q$), 'child cannot change role'; end $$;
 select t.login('sis'); do $$ begin assert t.fails($q$select public.change_my_role('driver')$q$), 'family member cannot change role'; end $$;
 select t.login('pa'); do $$ begin assert t.fails($q$select public.change_my_role('passenger')$q$), 'family owner cannot change role'; end $$;
+
+-- Bans: timed, permanent, lifted by time or by an admin
+reset role;
+do $$ begin
+  update public.profiles set role = 'driver' where id = t.uid('drv');
+  update public.driver_profiles set status = 'verified' where user_id = t.uid('drv');
+  assert t.fails(format($q$select public._admin_ban_driver(%L, 7, false, 'x', 'stranger@gmail.com')$q$, t.uid('drv'))), 'only admins ban';
+  assert t.fails(format($q$select public._admin_ban_driver(%L, 999, false, 'x', 'dinkykongsupport@gmail.com')$q$, t.uid('drv'))), 'ban length is limited';
+  perform public._admin_ban_driver(t.uid('drv'), 7, false, 'Overcharging', 'dinkykongsupport@gmail.com');
+  assert (select status = 'suspended' and suspended_until > now() + interval '6 days' and not ban_permanent and not is_online from public.driver_profiles where user_id = t.uid('drv')), '7-day ban recorded';
+end $$;
+set role authenticated; select t.login('drv');
+do $$ begin
+  assert t.fails(format($q$select public._admin_ban_driver(%L, 1, false, 'x', 'dinkykongsupport@gmail.com')$q$, auth.uid())), 'ban is server-only';
+  assert public.refresh_my_driver_status() = 'suspended', 'ban still running';
+  assert t.fails('select public.set_driver_online(true)'), 'banned driver cannot go online';
+end $$;
+select t.login('pax'); do $$ begin assert (select count(*) from public.list_drivers() where is_online) = 0, 'banned driver not shown as available'; end $$;
+reset role; update public.driver_profiles set suspended_until = now() - interval '1 minute' where user_id = t.uid('drv');
+set role authenticated; select t.login('drv');
+do $$ begin
+  assert public.refresh_my_driver_status() = 'verified', 'timed ban ends by itself';
+  perform public.set_driver_online(true); perform public.set_driver_online(false);
+end $$;
+reset role;
+do $$ begin
+  perform public._admin_ban_driver(t.uid('drv'), null, true, null, 'dinkykongsupport@gmail.com');
+  perform public._lift_expired_bans();
+  assert (select status = 'suspended' and ban_permanent and suspended_until is null from public.driver_profiles where user_id = t.uid('drv')), 'permanent ban never expires';
+  perform public._admin_review_driver(t.uid('drv'), 'approve', null, 'dinkykongsupport@gmail.com');
+  assert (select status = 'verified' and not ban_permanent from public.driver_profiles where user_id = t.uid('drv')), 'admin can lift a ban';
+  -- missing requirement: no selfie = cannot go online, cannot be approved
+  update public.profiles set avatar_url = null where id = t.uid('drv');
+  perform public._admin_ban_driver(t.uid('drv'), null, false, null, 'dinkykongsupport@gmail.com');
+  assert t.fails(format($q$select public._admin_review_driver(%L,'approve',null,'dinkykongsupport@gmail.com')$q$, t.uid('drv'))), 'cannot approve a driver with a missing requirement';
+  update public.driver_profiles set status = 'verified', suspended_until = null where user_id = t.uid('drv');
+end $$;
+set role authenticated; select t.login('drv');
+do $$ begin
+  assert t.fails('select public.set_driver_online(true)'), 'driver missing the selfie cannot go online';
+  perform public.update_my_profile('Driver One', 'data:image/webp;base64,AAAA');
+  perform public.set_driver_online(true); perform public.set_driver_online(false);
+  perform public.change_my_role('passenger');
+end $$;
 
 -- Parent removes the child
 select t.login('pa');

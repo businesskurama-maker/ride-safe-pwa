@@ -20,6 +20,8 @@ export interface DriverProfile {
   user_id: string; status: DriverStatus; vehicle_type: 'trike' | 'motorcycle'; trike_police_number: string | null; vehicle_desc: string | null
   phone: string | null; rejection_reason: string | null; is_online: boolean
   rating_avg: number | null; rating_count: number; submitted_at: string | null
+  suspended_until: string | null; ban_permanent: boolean
+  license_path: string | null; selfie_license_path: string | null; selfie_trike_path: string | null
 }
 export interface DriverCard {
   user_id: string; full_name: string; avatar_url: string | null; vehicle_type: 'trike' | 'motorcycle'; trike_police_number: string | null

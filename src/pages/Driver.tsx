@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import type { AppData } from '../data'
 import type { GeoShare } from '../hooks'
 import { blobToDataUrl, resizeImage, rpc, supabase } from '../lib/supabase'
@@ -18,7 +18,26 @@ const DOCS = [
 ] as const
 type DocKey = typeof DOCS[number]['key']
 
-function Verification({ data }: { data: AppData }) {
+/** A verified driver without a selfie must add one before anything else. */
+function SelfieGate({ data }: { data: AppData }) {
+  const { busy, run } = useAction()
+  const toast = useToast()
+  const add = async (file?: File) => {
+    if (!file) return
+    try { const url = await blobToDataUrl(await resizeImage(file, 160, 20_000)); await run(async () => { await rpc('update_my_profile', { p_full_name: data.profile!.full_name, p_avatar_url: url }); await data.reload() }, 'Driver photo saved') }
+    catch (e) { toast((e as Error).message, 'error') }
+  }
+  return (
+    <div className="page center-page"><div className="card empty-card">
+      <Icon name="camera" size={30} /><h2>One requirement is missing</h2>
+      <p className="muted">Every driver needs a selfie as their driver photo. Riders see it on the map and on their trip. You cannot go online or take bookings until you add it.</p>
+      <label className={`btn primary ${busy ? 'disabled' : ''}`}><Icon name="camera" size={18} />{busy ? 'Saving…' : 'Take my selfie'}
+        <input type="file" accept="image/*" capture="user" hidden disabled={busy} onChange={e => add(e.target.files?.[0])} /></label>
+    </div></div>
+  )
+}
+
+function Verification({ data, missing }: { data: AppData; missing?: boolean }) {
   const toast = useToast()
   const me = data.profile!, dp = data.driverProfile
   const [vtype, setVtype] = useState<'trike' | 'motorcycle'>(dp?.vehicle_type ?? 'trike')
@@ -65,16 +84,23 @@ function Verification({ data }: { data: AppData }) {
       <dl className="kv"><dt>Vehicle</dt><dd>{vehicleName(dp.vehicle_type)}</dd><dt>{vehicleNoLabel(dp.vehicle_type)}</dt><dd>{dp.trike_police_number}</dd><dt>Mobile</dt><dd>{dp.phone}</dd></dl>
     </div></div>
   )
-  if (dp?.status === 'suspended') return (
-    <div className="page center-page"><div className="card empty-card">
-      <Icon name="alert" size={30} /><h2>Account suspended</h2>
-      <p className="muted">{dp.rejection_reason ?? 'Your driver account was suspended by DinkyKong.'} Contact dinkykongsupport@gmail.com.</p>
-    </div></div>
-  )
+  if (dp?.status === 'suspended') {
+    const until = dp.suspended_until ? new Date(dp.suspended_until) : null
+    return (
+      <div className="page center-page"><div className="card empty-card">
+        <Icon name="alert" size={30} />
+        <h2>{dp.ban_permanent ? 'Permanently banned' : until ? 'Temporarily banned' : 'Account suspended'}</h2>
+        {until && !dp.ban_permanent && <p><b>You can drive again on {until.toLocaleString('en-PH', { dateStyle: 'long', timeStyle: 'short' })}.</b></p>}
+        <p className="muted">{dp.rejection_reason ?? 'Your driver account was suspended by DinkyKong admins.'}</p>
+        <p className="muted">{dp.ban_permanent ? 'This driver account can no longer take bookings.' : until ? 'The ban ends by itself. You cannot go online or take bookings until then.' : 'You cannot go online or take bookings until DinkyKong admins reinstate you.'} Questions: dinkykongsupport@gmail.com</p>
+      </div></div>
+    )
+  }
   return (
     <div className="page center-page">
       <form className="card verify-card" data-part={part} onSubmit={submit}>
         <div><span className="kicker">DRIVER VERIFICATION <span className="part-no">· STEP {part} OF 2</span></span><h1>Become a verified driver</h1></div>
+        {missing && <div className="note error" role="alert"><b>Requirements missing.</b> Some of your documents are no longer on file. Send them again to keep driving; DinkyKong admins will review them.</div>}
         {dp?.status === 'rejected' && <div className="note error" role="alert"><b>Not approved:</b> {dp.rejection_reason} Please correct this and send again.</div>}
         <div className="verify-grid">
           <div className="verify-col">
@@ -121,6 +147,13 @@ export function DriverPage({ data, geo, now }: { data: AppData; geo: GeoShare; n
   const me = data.profile!, dp = data.driverProfile
   const [focusId, setFocusId] = useState<string | null>(null)
   const verified = dp?.status === 'verified'
+  const banEnds = dp?.status === 'suspended' && !dp.ban_permanent && dp.suspended_until ? Date.parse(dp.suspended_until) : null
+  const banOver = banEnds != null && now >= banEnds
+  useEffect(() => {
+    if (!banOver) return
+    rpc('refresh_my_driver_status').then(() => data.reload()).catch(() => {})
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [banOver])
 
   const current = data.trips.find(t => t.driver_id === me.id && ['accepted', 'in_progress'].includes(t.status))
   const here = geo.fix
@@ -132,7 +165,10 @@ export function DriverPage({ data, geo, now }: { data: AppData; geo: GeoShare; n
   const ends = tripEnds(focus, data)
   const line = useRoute(ends.from, ends.to)
 
-  if (!dp || !verified) return <Verification data={data} />
+  // Requirements gate: anything missing and the driver cannot use the driver screen at all.
+  const missingDocs = verified && (!dp!.license_path || !dp!.selfie_license_path || !dp!.selfie_trike_path || !dp!.phone || !dp!.trike_police_number)
+  if (!dp || !verified || missingDocs) return <Verification data={data} missing={!!missingDocs} />
+  if (!me.avatar_url) return <SelfieGate data={data} />
 
   const pins: MapPin[] = focus ? [
     { id: 'pickup', kind: 'pickup', lat: focus.pickup_lat, lng: focus.pickup_lng, label: focus.pickup_label },

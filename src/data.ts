@@ -37,7 +37,7 @@ export function useAppData(userId: string | undefined): AppData {
         supabase.from('family_members').select('user_id,relation,joined_at'),
         supabase.from('locations').select('*'),
         supabase.from('trips').select('*').order('created_at', { ascending: false }).limit(25),
-        isDriver ? supabase.from('driver_profiles').select('user_id,status,vehicle_type,trike_police_number,vehicle_desc,phone,rejection_reason,is_online,rating_avg,rating_count,submitted_at').maybeSingle() : Promise.resolve({ data: null, error: null }),
+        isDriver ? supabase.from('driver_profiles').select('user_id,status,vehicle_type,trike_police_number,vehicle_desc,phone,rejection_reason,is_online,rating_avg,rating_count,submitted_at,suspended_until,ban_permanent,license_path,selfie_license_path,selfie_trike_path').maybeSingle() : Promise.resolve({ data: null, error: null }),
         ready && !isDriver ? supabase.from('saved_places').select('id,kind,label,latitude,longitude').order('created_at') : Promise.resolve({ data: [], error: null }),
         ready && !isDriver ? supabase.rpc('list_drivers') : Promise.resolve({ data: [], error: null }),
       ])

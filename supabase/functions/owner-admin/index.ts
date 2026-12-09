@@ -58,8 +58,9 @@ Deno.serve(async (req: Request) => {
 
   try {
     if (action === "list") {
+      await admin.rpc("_lift_expired_bans", { p_only: null });   // timed bans that have run out end here
       const { data: drivers, error } = await admin.from("driver_profiles")
-        .select("user_id,status,vehicle_type,trike_police_number,vehicle_desc,phone,license_path,selfie_license_path,selfie_trike_path,submitted_at,reviewed_at,reviewed_by,rejection_reason,rating_avg,rating_count,is_online")
+        .select("user_id,status,vehicle_type,trike_police_number,vehicle_desc,phone,license_path,selfie_license_path,selfie_trike_path,submitted_at,reviewed_at,reviewed_by,rejection_reason,suspended_until,ban_permanent,rating_avg,rating_count,is_online")
         .neq("status", "draft").order("submitted_at", { ascending: false }).limit(200);
       if (error) throw error;
       const { data: reports, error: reportError } = await admin.from("driver_reports")
@@ -79,7 +80,7 @@ Deno.serve(async (req: Request) => {
         out.push({
           user_id: d.user_id, full_name: name(d.user_id), avatar_url: people?.find((p) => p.id === d.user_id)?.avatar_url ?? null, status: d.status, vehicle_type: d.vehicle_type, trike_police_number: d.trike_police_number,
           vehicle_desc: d.vehicle_desc, phone: d.phone, submitted_at: d.submitted_at, reviewed_at: d.reviewed_at,
-          reviewed_by: d.reviewed_by, rejection_reason: d.rejection_reason, rating_avg: d.rating_avg, rating_count: d.rating_count,
+          reviewed_by: d.reviewed_by, rejection_reason: d.rejection_reason, suspended_until: d.suspended_until, ban_permanent: d.ban_permanent, rating_avg: d.rating_avg, rating_count: d.rating_count,
           is_online: d.is_online,
           license_url: showDocs ? await sign(d.license_path) : null,
           selfie_license_url: showDocs ? await sign(d.selfie_license_path) : null,
@@ -97,8 +98,12 @@ Deno.serve(async (req: Request) => {
 
     if (action === "review") {
       const driver = String(body.driver ?? ""), decision = String(body.decision ?? ""), reason = String(body.reason ?? "");
-      if (!/^[0-9a-f-]{36}$/.test(driver) || !["approve", "reject", "suspend"].includes(decision)) return reply({ error: "Invalid request." }, 400, origin);
-      const { error } = await admin.rpc("_admin_review_driver", { p_driver: driver, p_action: decision, p_reason: reason, p_admin_email: email });
+      if (!/^[0-9a-f-]{36}$/.test(driver) || !["approve", "reject", "suspend", "ban"].includes(decision)) return reply({ error: "Invalid request." }, 400, origin);
+      // ban: days = timed ban, permanent = true for a permanent ban, neither = suspended until an admin reinstates.
+      const days = Number.isInteger(body.days) ? Number(body.days) : null, permanent = body.permanent === true;
+      const { error } = decision === "ban"
+        ? await admin.rpc("_admin_ban_driver", { p_driver: driver, p_days: permanent ? null : days, p_permanent: permanent, p_reason: reason, p_admin_email: email })
+        : await admin.rpc("_admin_review_driver", { p_driver: driver, p_action: decision, p_reason: reason, p_admin_email: email });
       if (error) return reply({ error: error.message }, 400, origin);
       if (decision === "reject") {
         // Retention policy: documents of a rejected application are deleted immediately.
