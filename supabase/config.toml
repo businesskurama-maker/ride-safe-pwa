@@ -1,0 +1,8 @@
+# Both functions authenticate callers themselves, so the platform JWT check is off:
+# - pair-code-login: the caller has no account yet; the single-use pairing code is the credential.
+# - owner-admin: the caller is a DinkyKong owner signed in on the owner page (a different Supabase project).
+[functions.pair-code-login]
+verify_jwt = false
+
+[functions.owner-admin]
+verify_jwt = false
