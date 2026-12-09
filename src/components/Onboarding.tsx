@@ -84,7 +84,7 @@ export function AvatarPicker({ name, value, onChange }: { name: string; value: s
   const [error, setError] = useState('')
   async function pick(file?: File) {
     if (!file) return
-    try { setError(''); onChange(await blobToDataUrl(await resizeImage(file, 160, 0.8))) }
+    try { setError(''); onChange(await blobToDataUrl(await resizeImage(file, 160, 20_000))) }
     catch (e) { setError((e as Error).message) }
   }
   return (

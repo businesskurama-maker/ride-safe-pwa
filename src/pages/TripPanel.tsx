@@ -142,7 +142,7 @@ export function TripPanel({ trip, data, view, line }: { trip: Trip; data: AppDat
       </div>}
 
       {reporting && <Modal title="Report this driver" onClose={() => setReporting(false)}>
-        <p className="muted">Reports go privately to the DinkyKong owner for review. This does not contact police. In an emergency call 911.</p>
+        <p className="muted">Reports go privately to the DinkyKong admins for review. This does not contact police. In an emergency call 911.</p>
         <label>Reason<select value={reason} onChange={e => setReason(e.target.value)}>{REASONS.map(r => <option key={r}>{r}</option>)}</select></label>
         <label>What happened? (optional)<textarea rows={4} maxLength={1000} value={details} onChange={e => setDetails(e.target.value)} /></label>
         <button className="btn danger" disabled={busy} onClick={() => run(async () => { await rpc('report_driver', { p_trip: trip.id, p_reason: reason, p_details: details }); setReporting(false); setDetails('') }, 'Report sent to DinkyKong')}>Send report</button>

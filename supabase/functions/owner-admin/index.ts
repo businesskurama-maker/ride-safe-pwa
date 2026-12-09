@@ -1,4 +1,4 @@
-// RIDE-SAFE: driver approvals for the DinkyKong owner page (https://dinkykong.pro/owner/).
+// RIDE-SAFE: driver approvals for the DinkyKong admins page (https://dinkykong.pro/owner/).
 // The owner page signs in against the DinkyKong (scorer) Supabase project. This function checks that
 // sign-in with that project, then checks the email against public.app_admins before doing anything.
 // Driver documents are only ever exposed here, as short-lived signed links.
@@ -37,20 +37,20 @@ Deno.serve(async (req: Request) => {
 
   const url = Deno.env.get("SUPABASE_URL"), serviceKey = secretKey();
   const ownerAuthUrl = Deno.env.get("OWNER_AUTH_URL"), ownerAuthKey = Deno.env.get("OWNER_AUTH_PUBLISHABLE_KEY");
-  if (!url || !serviceKey || !ownerAuthUrl || !ownerAuthKey) return reply({ error: "Owner tools are not configured." }, 503, origin);
+  if (!url || !serviceKey || !ownerAuthUrl || !ownerAuthKey) return reply({ error: "Admin tools are not configured." }, 503, origin);
   const admin = createClient(url, serviceKey, { auth: { autoRefreshToken: false, persistSession: false } });
 
   // 1. Who is calling? Ask the owner page's own auth server.
   const token = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
-  if (!token) return reply({ error: "Sign in on the owner page first." }, 401, origin);
+  if (!token) return reply({ error: "Sign in on the DinkyKong admin page first." }, 401, origin);
   const who = await fetch(`${ownerAuthUrl}/auth/v1/user`, { headers: { apikey: ownerAuthKey, authorization: `Bearer ${token}` } });
-  if (!who.ok) return reply({ error: "Your owner sign-in has expired. Sign in again." }, 401, origin);
+  if (!who.ok) return reply({ error: "Your admin sign-in has expired. Sign in again." }, 401, origin);
   const user = await who.json();
   const email = String(user?.email ?? "").toLowerCase();
-  if (!email || !user?.email_confirmed_at) return reply({ error: "Not an owner account." }, 403, origin);
+  if (!email || !user?.email_confirmed_at) return reply({ error: "Not a RIDE-SAFE admin account." }, 403, origin);
   // 2. Is that email a RIDE-SAFE owner?
   const { data: isAdmin } = await admin.from("app_admins").select("email").eq("email", email).maybeSingle();
-  if (!isAdmin) return reply({ error: "Not an owner account." }, 403, origin);
+  if (!isAdmin) return reply({ error: "Not a RIDE-SAFE admin account." }, 403, origin);
 
   let body: Record<string, unknown> = {};
   try { body = await req.json(); } catch { /* empty body = list */ }
@@ -59,7 +59,7 @@ Deno.serve(async (req: Request) => {
   try {
     if (action === "list") {
       const { data: drivers, error } = await admin.from("driver_profiles")
-        .select("user_id,status,trike_police_number,vehicle_desc,phone,license_path,selfie_license_path,selfie_trike_path,submitted_at,reviewed_at,reviewed_by,rejection_reason,rating_avg,rating_count,is_online")
+        .select("user_id,status,vehicle_type,trike_police_number,vehicle_desc,phone,license_path,selfie_license_path,selfie_trike_path,submitted_at,reviewed_at,reviewed_by,rejection_reason,rating_avg,rating_count,is_online")
         .neq("status", "draft").order("submitted_at", { ascending: false }).limit(200);
       if (error) throw error;
       const { data: reports, error: reportError } = await admin.from("driver_reports")
@@ -75,9 +75,9 @@ Deno.serve(async (req: Request) => {
       };
       const out = [];
       for (const d of drivers ?? []) {
-        const showDocs = d.status === "pending";   // documents are only opened while a decision is needed
+        const showDocs = d.status === "pending" || body.docs === d.user_id;   // opened while a decision is needed, or when an admin asks for one driver
         out.push({
-          user_id: d.user_id, full_name: name(d.user_id), status: d.status, trike_police_number: d.trike_police_number,
+          user_id: d.user_id, full_name: name(d.user_id), status: d.status, vehicle_type: d.vehicle_type, trike_police_number: d.trike_police_number,
           vehicle_desc: d.vehicle_desc, phone: d.phone, submitted_at: d.submitted_at, reviewed_at: d.reviewed_at,
           reviewed_by: d.reviewed_by, rejection_reason: d.rejection_reason, rating_avg: d.rating_avg, rating_count: d.rating_count,
           is_online: d.is_online,

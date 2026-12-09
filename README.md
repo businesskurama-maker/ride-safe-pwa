@@ -17,7 +17,7 @@ Private family location safety with verified trike drivers. A PWA created by **D
 | Overlapping markers | People at the same spot are fanned out in screen pixels with connector lines to the real position; recomputed on zoom; database coordinates are never changed. |
 | Family chat | Realtime group chat per family, 10 emergency templates and 10 quick messages (one tap). |
 | Rides | Rider picks an online verified driver on the map, the driver accepts, fare is agreed in the booking chat (cash). Family sees the live trip. Arrived-safely confirmation, rating, report, trusted drivers, saved places. |
-| Driver verification | Driver uploads licence, selfie with licence and selfie with trike police number to a private bucket. DinkyKong owners approve from `dinkykong.pro/owner/`. |
+| Driver verification | Driver uploads licence, selfie with licence and selfie with trike police number to a private bucket. DinkyKong admins approve from `dinkykong.pro/owner/`. |
 
 ## Run locally
 

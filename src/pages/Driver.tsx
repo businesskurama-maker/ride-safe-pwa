@@ -35,9 +35,9 @@ function Verification({ data }: { data: AppData }) {
       const paths: Record<string, string> = {}
       for (const d of DOCS) {
         setStep(`Uploading: ${d.title}…`)
-        const blob = await resizeImage(files[d.key]!, 1600, 0.85)
-        const path = `${me.id}/${d.key}-${Date.now()}.jpg`
-        const { error } = await supabase.storage.from('driver-docs').upload(path, blob, { contentType: 'image/jpeg', upsert: true })
+        const blob = await resizeImage(files[d.key]!, 1280, 180_000)   // WebP, about 100-180 KB, still readable
+        const path = `${me.id}/${d.key}-${Date.now()}.${blob.type === 'image/webp' ? 'webp' : 'jpg'}`
+        const { error } = await supabase.storage.from('driver-docs').upload(path, blob, { contentType: blob.type, upsert: true })
         if (error) throw new Error(error.message)
         paths[d.key] = path
       }
@@ -53,7 +53,7 @@ function Verification({ data }: { data: AppData }) {
   if (dp?.status === 'pending') return (
     <div className="page center-page"><div className="card empty-card">
       <Icon name="clock" size={30} /><h2>Verification in review</h2>
-      <p className="muted">Your documents were sent to the DinkyKong owner. You can go online and receive bookings as soon as you are approved. This page updates by itself.</p>
+      <p className="muted">Your documents were sent to the DinkyKong admins. You can go online and receive bookings as soon as you are approved. This page updates by itself.</p>
       <dl className="kv"><dt>Vehicle</dt><dd>{vehicleName(dp.vehicle_type)}</dd><dt>{vehicleNoLabel(dp.vehicle_type)}</dt><dd>{dp.trike_police_number}</dd><dt>Mobile</dt><dd>{dp.phone}</dd></dl>
     </div></div>
   )
@@ -90,7 +90,7 @@ function Verification({ data }: { data: AppData }) {
                 </label>
               ))}
             </div>
-            <div className="note"><Icon name="shield" size={16} /><span><b>Your identification is kept in the utmost confidentiality.</b> Used for security purposes only, to confirm a legitimate driver. Only you and the DinkyKong owner can open it; riders never see it; it is deleted if you are rejected or removed.</span></div>
+            <div className="note"><Icon name="shield" size={16} /><span><b>Your identification is kept in the utmost confidentiality.</b> Used for security purposes only, to confirm a legitimate driver. Only you and the DinkyKong admins can open it; riders never see it; it is deleted if you are rejected or removed.</span></div>
           </div>
         </div>
         <button type="button" className="btn primary part-next" disabled={!trike.trim() || phone.trim().length < 7} onClick={() => setPart(2)}>Next: add photos</button>

@@ -37,15 +37,26 @@ export function friendly(message?: string): string {
   return m
 }
 
-/** Shrinks a photo in the browser before upload (keeps uploads small on mobile data). */
-export async function resizeImage(file: File, maxSide: number, quality = 0.82): Promise<Blob> {
+/**
+ * Shrinks a photo in the browser and converts it to WebP before upload, to save storage and mobile data.
+ * Quality steps down until the file is under maxBytes, but never below a level where an ID is still readable.
+ * Browsers that cannot write WebP fall back to JPEG with the same limits.
+ */
+export async function resizeImage(file: File, maxSide: number, maxBytes: number): Promise<Blob> {
   const bitmap = await createImageBitmap(file)
   const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height))
   const canvas = document.createElement('canvas')
   canvas.width = Math.round(bitmap.width * scale); canvas.height = Math.round(bitmap.height * scale)
-  canvas.getContext('2d')!.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
-  return await new Promise<Blob>((resolve, reject) =>
-    canvas.toBlob(b => (b ? resolve(b) : reject(new Error('Could not read that photo.'))), 'image/jpeg', quality))
+  const ctx = canvas.getContext('2d')!
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height)   // transparent PNGs would turn black in the JPEG fallback
+  ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+  const encode = (type: string, q: number) => new Promise<Blob>((resolve, reject) =>
+    canvas.toBlob(b => (b ? resolve(b) : reject(new Error('Could not read that photo.'))), type, q))
+  let type = 'image/webp'
+  let out = await encode(type, 0.72)
+  if (out.type !== 'image/webp') { type = 'image/jpeg'; out = await encode(type, 0.72) }
+  for (const q of [0.6, 0.5, 0.42]) { if (out.size <= maxBytes) break; out = await encode(type, q) }
+  return out
 }
 export const blobToDataUrl = (blob: Blob) => new Promise<string>((resolve, reject) => {
   const reader = new FileReader()
