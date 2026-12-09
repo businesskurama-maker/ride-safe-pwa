@@ -4,9 +4,7 @@ const NAME = ['coalesce', ['get', 'name:latin'], ['get', 'name']]
 const FONT = ['Noto Sans Regular']
 const BOLD = ['Noto Sans Bold']
 
-export const MAP_ATTRIBUTION =
-  '<a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> © <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">OpenMapTiles</a> Data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors'
-
+// Attribution (OpenFreeMap, OpenMapTiles, OpenStreetMap) is supplied by the tile source and shown on the map.
 export const DARK_MAP_STYLE = {
   version: 8,
   glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',

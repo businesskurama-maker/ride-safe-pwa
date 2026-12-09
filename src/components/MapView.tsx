@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import maplibregl from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import { spreadOverlappingPins } from '../lib/mapOverlap'
-import { DARK_MAP_STYLE, MAP_ATTRIBUTION } from '../lib/mapStyle'
+import { DARK_MAP_STYLE } from '../lib/mapStyle'
 import { PIN, PIN_GLYPH, type PinKind } from '../lib/roles'
 import { escapeHtml, initials, STATE_LABEL, timeAgo, type LocState } from '../lib/util'
 import { Icon } from './Icons'
@@ -79,7 +79,7 @@ export function MapView({ people, pins = [], selectedId, onSelect, onMapTap, tit
     } catch { setFailed(true); return }
     map.touchZoomRotate.disableRotation()
     map.keyboard.disableRotation()
-    map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: MAP_ATTRIBUTION }), 'bottom-right')
+    map.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-right')
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'bottom-right')
     map.on('click', e => tapRef.current?.(e.lngLat.lat, e.lngLat.lng))
     map.on('load', () => {
