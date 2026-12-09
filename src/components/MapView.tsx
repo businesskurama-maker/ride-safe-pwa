@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
+import 'maplibre-gl/dist/maplibre-gl.css'
+import '@maplibre/maplibre-gl-leaflet'
+import { DARK_MAP_STYLE, MAP_ATTRIBUTION } from '../lib/mapStyle'
 import { spreadOverlappingPins } from '../lib/mapOverlap'
 import { escapeHtml, initials, STATE_LABEL, timeAgo, type LocState } from '../lib/util'
 import { Icon } from './Icons'
@@ -41,9 +44,16 @@ export function MapView({ people, pins = [], selectedId, onSelect, onMapTap, tit
   useEffect(() => {
     if (!el.current || mapRef.current) return
     const map = L.map(el.current, { zoomControl: false, attributionControl: true }).setView([11.2433, 125.0040], 12)
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors',
-    }).addTo(map)
+    try {
+      // Dark vector basemap drawn by MapLibre inside Leaflet: streets, street names and barangay names only.
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      ;(L as any).maplibreGL({ style: DARK_MAP_STYLE, attribution: MAP_ATTRIBUTION }).addTo(map)
+    } catch {
+      // Devices without WebGL fall back to standard OpenStreetMap tiles.
+      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors',
+      }).addTo(map)
+    }
     L.control.zoom({ position: 'bottomright' }).addTo(map)
     map.on('click', e => tapRef.current?.(e.latlng.lat, e.latlng.lng))
     mapRef.current = map
