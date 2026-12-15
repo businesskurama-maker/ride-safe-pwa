@@ -339,6 +339,47 @@ do $$ declare v uuid := (select val from t.vals where name='bar'); begin
   perform public.set_driver_online(false);
 end $$;
 
+-- Free month, then a donation checked by an admin
+reset role;
+do $$ begin
+  update public.driver_profiles set status = 'verified', is_online = false, access_until = now() - interval '1 hour' where user_id = t.uid('drv');
+  delete from public.rate_limits;
+end $$;
+set role authenticated; select t.login('drv');
+do $$ declare v uuid; begin
+  assert t.fails('select public.set_driver_online(true)'), 'cannot go online after the free month';
+  assert t.fails(format($q$select public.submit_driver_donation(20, 'gcash', 'REF123456', '%s/r.webp')$q$, auth.uid())), 'minimum donation is 50';
+  assert t.fails($q$select public.submit_driver_donation(50, 'gcash', 'REF123456', 'someone-else/r.webp')$q$), 'receipt must be the driver''s own upload';
+  v := public.submit_driver_donation(50, 'gcash', 'ref 123456', auth.uid() || '/r.webp');
+  assert (select reference = 'REF123456' and status = 'pending' from public.driver_donations where id = v), 'donation recorded';
+  assert t.fails(format($q$select public.submit_driver_donation(50, 'gcash', 'OTHER99999', '%s/r.webp')$q$, auth.uid())), 'one pending donation at a time';
+  perform public.set_driver_online(true);          -- grace while the donation is being checked
+  assert t.fails(format('select public._admin_review_donation(%L, true, null, %L)', v, 'dinkykongsupport@gmail.com')), 'review is server-only';
+  insert into t.vals values ('don', v) on conflict (name) do update set val = excluded.val;
+end $$;
+reset role;
+do $$ declare v uuid := (select val::uuid from t.vals where name='don'); begin
+  assert t.fails(format('select public._admin_review_donation(%L, true, null, %L)', v, 'stranger@gmail.com')), 'only admins review donations';
+  perform public._admin_review_donation(v, true, null, 'dinkykongsupport@gmail.com');
+  assert (select access_until > now() + interval '27 days' and access_until < now() + interval '32 days' from public.driver_profiles where user_id = t.uid('drv')), 'approval adds one month from now';
+  assert t.fails(format('select public._admin_review_donation(%L, true, null, %L)', v, 'dinkykongsupport@gmail.com')), 'a donation is reviewed once';
+  -- a rejected donation: no grace, taken offline
+  update public.driver_profiles set access_until = now() - interval '1 hour', is_online = true where user_id = t.uid('drv');
+end $$;
+set role authenticated; select t.login('drv');
+do $$ declare v uuid; begin
+  assert t.fails(format($q$select public.submit_driver_donation(50, 'instapay', 'REF123456', '%s/r.webp')$q$, auth.uid())), 'a reference number cannot be reused';
+  v := public.submit_driver_donation(100, 'instapay', 'NEWREF7777', auth.uid() || '/r2.webp');
+  insert into t.vals values ('don', v) on conflict (name) do update set val = excluded.val;
+end $$;
+reset role;
+do $$ declare v uuid := (select val::uuid from t.vals where name='don'); begin
+  perform public._admin_review_donation(v, false, 'Receipt not readable', 'dinkykongsupport@gmail.com');
+  assert (select not is_online from public.driver_profiles where user_id = t.uid('drv')), 'rejected donation takes an expired driver offline';
+  assert not public.is_online_driver(t.uid('drv')), 'and they cannot take bookings';
+  update public.driver_profiles set access_until = now() + interval '1 month' where user_id = t.uid('drv');
+end $$;
+
 -- Bans: timed, permanent, lifted by time or by an admin
 reset role;
 do $$ begin

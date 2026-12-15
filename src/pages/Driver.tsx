@@ -10,6 +10,8 @@ import { Icon } from '../components/Icons'
 import { MapView, type MapPin } from '../components/MapView'
 import { MapPage, mapPeople, useAction, useToast } from '../components/ui'
 import { TripPanel } from './TripPanel'
+import { accessState, dateText, DonationForm, DonationGate } from './Donation'
+import { Modal } from '../components/ui'
 
 const DOCS = [
   { key: 'license', title: "Driver's licence", hint: 'Clear photo of the front.' },
@@ -145,10 +147,16 @@ function Verification({ data, missing }: { data: AppData; missing?: boolean }) {
 export function DriverPage({ data, geo, now }: { data: AppData; geo: GeoShare; now: number }) {
   const { busy, run } = useAction()
   const me = data.profile!, dp = data.driverProfile
-  const [focusId, setFocusId] = useState<string | null>(null); const [openId, setOpenId] = useState<string | null>(null)
+  const [focusId, setFocusId] = useState<string | null>(null); const [openId, setOpenId] = useState<string | null>(null); const [donating, setDonating] = useState(false)
   const verified = dp?.status === 'verified'
   const banEnds = dp?.status === 'suspended' && !dp.ban_permanent && dp.suspended_until ? Date.parse(dp.suspended_until) : null
   const banOver = banEnds != null && now >= banEnds
+  const access = dp ? accessState(dp, data.donations, now) : { until: null, pending: null, rejected: null, expired: false, locked: false, daysLeft: null }
+  useEffect(() => {
+    if (!access.locked) return
+    rpc('refresh_my_driver_status').then(() => data.reload()).catch(() => {})      // takes an expired driver offline on the server too
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [access.locked])
   useEffect(() => {
     if (!banOver) return
     rpc('refresh_my_driver_status').then(() => data.reload()).catch(() => {})
@@ -169,6 +177,8 @@ export function DriverPage({ data, geo, now }: { data: AppData; geo: GeoShare; n
   const missingDocs = verified && (!dp!.license_path || !dp!.selfie_license_path || !dp!.selfie_trike_path || !dp!.phone || !dp!.trike_police_number)
   if (!dp || !verified || missingDocs) return <Verification data={data} missing={!!missingDocs} />
   if (!me.avatar_url) return <SelfieGate data={data} />
+  // Free month / donated month over (and no donation being checked): only the donation screen is available.
+  if (access.locked && !current) return <DonationGate data={data} dp={dp} now={now} />
 
   const pins: MapPin[] = focus ? [
     { id: 'pickup', kind: 'pickup', lat: focus.pickup_lat, lng: focus.pickup_lng, label: focus.pickup_label },
@@ -196,6 +206,15 @@ export function DriverPage({ data, geo, now }: { data: AppData; geo: GeoShare; n
         <button type="button" role="switch" aria-checked={dp.is_online} className={`switch ${dp.is_online ? 'on' : ''}`} disabled={busy} onClick={dp.is_online ? goOffline : goOnline}>
           <span>{dp.is_online ? 'Online' : 'Offline'}</span><i /></button>
       </div>}
+      {!current && !opened && access.until != null && <div className={`access ${access.pending ? 'pending' : access.daysLeft! <= 5 ? 'soon' : ''}`}>
+        <Icon name={access.pending ? 'clock' : 'shield'} size={16} />
+        <span>{access.pending ? `Donation of ${peso(access.pending.amount)} is being checked` : access.expired ? 'Your month has ended' : `Active until ${new Date(access.until).toLocaleDateString('en-PH', { month: 'short', day: 'numeric' })} · ${access.daysLeft} day${access.daysLeft === 1 ? '' : 's'} left`}</span>
+        {!access.pending && <button type="button" className="link" onClick={() => setDonating(true)}>{access.daysLeft! <= 5 ? 'Donate now' : 'Donate'}</button>}
+      </div>}
+      {donating && <Modal title="Donate for one more month" onClose={() => setDonating(false)}>
+        <p className="muted">A donation from ₱50 adds one month to your driver account, counted from the end of your current month.</p>
+        <DonationForm data={data} onDone={() => setDonating(false)} />
+      </Modal>}
       {dp.is_online && geo.status !== 'sharing' && <div className="note error">{geo.message || 'Your location is not being shared.'} <button className="link inline" onClick={geo.start}>Allow location</button></div>}
 
       {current && <TripPanel trip={current} data={data} view="driver" line={line} />}

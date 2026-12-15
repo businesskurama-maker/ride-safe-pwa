@@ -5,6 +5,7 @@ import { Avatar } from './components/Avatar'
 import { Icon, type IconName } from './components/Icons'
 import { ChooseRole, CreateFamily, Orphaned, ProfileSetup } from './components/Onboarding'
 import { ToastHost, useToast } from './components/ui'
+import { ShareButton } from './components/Share'
 import { useAppData, type AppData } from './data'
 import { useGeoShare, useInstallPrompt, useNow, useOnline } from './hooks'
 import { isConfigured, supabase } from './lib/supabase'
@@ -61,7 +62,7 @@ function Shell({ data, session }: { data: AppData; session: Session }) {
   return (
     <div className="shell">
       <aside className="sidebar" aria-label="Main navigation">
-        <div className="brand"><img className="brand-full" src="/icons/logo.png" alt="RIDE-SAFE" /><img className="brand-mark" src="/icons/emblem.png" alt="RIDE-SAFE" /></div>
+        <div className="brand"><ShareButton className="in-brand" /><img className="brand-full" src="/icons/logo.png" alt="RIDE-SAFE" /><img className="brand-mark" src="/icons/emblem.png" alt="RIDE-SAFE" /></div>
         <nav>{nav.map(n => <button key={n.id} className={view === n.id ? 'on' : ''} aria-current={view === n.id ? 'page' : undefined} onClick={() => go(n.id)}>
           <Icon name={n.icon} /><span>{n.label}</span>{n.badge && <i className="badge" aria-label="Active ride" />}</button>)}</nav>
         <div className="sidebar-foot">
@@ -72,6 +73,7 @@ function Shell({ data, session }: { data: AppData; session: Session }) {
 
       <div className="main">
         <header className="topbar">
+          <ShareButton className="in-topbar" />
           <img className="topbar-mark" src="/icons/emblem.png" alt="RIDE-SAFE" />
           <h1>{title}</h1>
           <span className={`net ${online ? 'on' : 'off'}`}><Icon name={online ? 'shield' : 'wifiOff'} size={14} />{online ? 'Private' : 'Offline'}</span>

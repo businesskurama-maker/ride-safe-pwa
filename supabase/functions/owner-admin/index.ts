@@ -59,14 +59,18 @@ Deno.serve(async (req: Request) => {
   try {
     if (action === "list") {
       await admin.rpc("_lift_expired_bans", { p_only: null });   // timed bans that have run out end here
+      await admin.rpc("_expire_driver_access", { p_only: null });   // drivers whose month has ended go offline
+      const { data: gifts, error: giftError } = await admin.from("driver_donations")
+        .select("id,driver_id,amount,method,reference,receipt_path,status,note,created_at,reviewed_at,reviewed_by").order("created_at", { ascending: false }).limit(100);
+      if (giftError) throw giftError;
       const { data: drivers, error } = await admin.from("driver_profiles")
-        .select("user_id,status,vehicle_type,trike_police_number,vehicle_desc,phone,license_path,selfie_license_path,selfie_trike_path,submitted_at,reviewed_at,reviewed_by,rejection_reason,suspended_until,ban_permanent,rating_avg,rating_count,is_online")
+        .select("user_id,status,vehicle_type,trike_police_number,vehicle_desc,phone,license_path,selfie_license_path,selfie_trike_path,submitted_at,reviewed_at,reviewed_by,rejection_reason,suspended_until,ban_permanent,access_until,rating_avg,rating_count,is_online")
         .neq("status", "draft").order("submitted_at", { ascending: false }).limit(200);
       if (error) throw error;
       const { data: reports, error: reportError } = await admin.from("driver_reports")
         .select("id,trip_id,reporter_id,driver_id,reason,details,status,created_at").order("created_at", { ascending: false }).limit(100);
       if (reportError) throw reportError;
-      const ids = [...new Set([...(drivers ?? []).map((d) => d.user_id), ...(reports ?? []).flatMap((r) => [r.reporter_id, r.driver_id])])];
+      const ids = [...new Set([...(drivers ?? []).map((d) => d.user_id), ...(reports ?? []).flatMap((r) => [r.reporter_id, r.driver_id]), ...(gifts ?? []).map((g) => g.driver_id)])];
       const { data: people } = ids.length ? await admin.from("profiles").select("id,full_name,avatar_url").in("id", ids) : { data: [] };
       const name = (id: string) => people?.find((p) => p.id === id)?.full_name ?? "Unknown";
       const sign = async (path: string | null) => {
@@ -80,7 +84,7 @@ Deno.serve(async (req: Request) => {
         out.push({
           user_id: d.user_id, full_name: name(d.user_id), avatar_url: people?.find((p) => p.id === d.user_id)?.avatar_url ?? null, status: d.status, vehicle_type: d.vehicle_type, trike_police_number: d.trike_police_number,
           vehicle_desc: d.vehicle_desc, phone: d.phone, submitted_at: d.submitted_at, reviewed_at: d.reviewed_at,
-          reviewed_by: d.reviewed_by, rejection_reason: d.rejection_reason, suspended_until: d.suspended_until, ban_permanent: d.ban_permanent, rating_avg: d.rating_avg, rating_count: d.rating_count,
+          reviewed_by: d.reviewed_by, rejection_reason: d.rejection_reason, suspended_until: d.suspended_until, ban_permanent: d.ban_permanent, access_until: d.access_until, rating_avg: d.rating_avg, rating_count: d.rating_count,
           is_online: d.is_online,
           license_url: showDocs ? await sign(d.license_path) : null,
           selfie_license_url: showDocs ? await sign(d.selfie_license_path) : null,
@@ -93,6 +97,12 @@ Deno.serve(async (req: Request) => {
         open_reports: (reports ?? []).filter((r) => r.status === "open").length,
         drivers: out,
         reports: (reports ?? []).map((r) => ({ ...r, reporter_name: name(r.reporter_id), driver_name: name(r.driver_id) })),
+        // Receipt photos are opened (10-minute link) only while a donation is waiting for a decision.
+        donations: await Promise.all((gifts ?? []).map(async (g) => ({
+          id: g.id, driver_id: g.driver_id, driver_name: name(g.driver_id), amount: g.amount, method: g.method, reference: g.reference, status: g.status,
+          note: g.note, created_at: g.created_at, reviewed_at: g.reviewed_at, reviewed_by: g.reviewed_by,
+          receipt_url: g.status === "pending" ? await sign(g.receipt_path) : null,
+        }))),
       }, 200, origin);
     }
 
@@ -110,6 +120,14 @@ Deno.serve(async (req: Request) => {
         const { data: files } = await admin.storage.from("driver-docs").list(driver, { limit: 100 });
         if (files?.length) await admin.storage.from("driver-docs").remove(files.map((f) => `${driver}/${f.name}`));
       }
+      return reply({ ok: true }, 200, origin);
+    }
+
+    if (action === "donation") {
+      const id = String(body.id ?? ""), approve = body.approve === true;
+      if (!/^[0-9a-f-]{36}$/.test(id)) return reply({ error: "Invalid request." }, 400, origin);
+      const { error } = await admin.rpc("_admin_review_donation", { p_id: id, p_approve: approve, p_note: String(body.note ?? ""), p_admin_email: email });
+      if (error) return reply({ error: error.message }, 400, origin);
       return reply({ ok: true }, 200, origin);
     }
 

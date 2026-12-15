@@ -1,17 +1,25 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { friendly, supabase } from './lib/supabase'
-import type { DriverCard, DriverProfile, Family, LocationRow, Member, PairingCode, PersonLite, Profile, SavedPlace, Trip } from './lib/types'
+import type { Donation, DriverCard, DriverProfile, Family, LocationRow, Member, PairingCode, PersonLite, Profile, SavedPlace, Trip } from './lib/types'
 
 export interface AppData {
   loading: boolean; error: string
   profile: Profile | null; family: Family | null; members: Member[]; codes: PairingCode[]
   locations: LocationRow[]; drivers: DriverCard[]; trips: Trip[]; people: Record<string, PersonLite>
-  driverProfile: DriverProfile | null; places: SavedPlace[]
+  driverProfile: DriverProfile | null; places: SavedPlace[]; donations: Donation[]
   reload(): Promise<void>
   patchLocation(row: LocationRow): void
 }
 
-const EMPTY = { profile: null, family: null, members: [], codes: [], locations: [], drivers: [], trips: [], people: {}, driverProfile: null, places: [] }
+// The driver row gained columns over time. If the database has not had the newest update yet, read it the old way
+// rather than failing (a failed read would wrongly send a verified driver back to the sign-up form).
+const DRIVER_COLS = 'user_id,status,vehicle_type,trike_police_number,vehicle_desc,phone,rejection_reason,is_online,rating_avg,rating_count,submitted_at,suspended_until,ban_permanent,license_path,selfie_license_path,selfie_trike_path'
+async function driverProfileQuery() {
+  const full = await supabase.from('driver_profiles').select(DRIVER_COLS + ',access_until').maybeSingle()
+  return full.error ? supabase.from('driver_profiles').select(DRIVER_COLS).maybeSingle() : full
+}
+
+const EMPTY = { profile: null, family: null, members: [], codes: [], locations: [], drivers: [], trips: [], people: {}, driverProfile: null, places: [], donations: [] }
 
 /** Loads everything the signed-in user is allowed to see (RLS decides) and keeps it fresh. */
 export function useAppData(userId: string | undefined): AppData {
@@ -32,12 +40,13 @@ export function useAppData(userId: string | undefined): AppData {
       if (!profile) throw new Error('Your profile is still being created. Please retry in a moment.')
       const isDriver = profile.role === 'driver'
       const ready = !!profile.role && profile.onboarded
-      const [fam, mem, loc, trips, drv, places, drivers] = await Promise.all([
+      const [fam, mem, loc, trips, drv, gifts, places, drivers] = await Promise.all([
         supabase.from('families').select('*').maybeSingle(),
         supabase.from('family_members').select('user_id,relation,joined_at'),
         supabase.from('locations').select('*'),
         supabase.from('trips').select('*').order('created_at', { ascending: false }).limit(25),
-        isDriver ? supabase.from('driver_profiles').select('user_id,status,vehicle_type,trike_police_number,vehicle_desc,phone,rejection_reason,is_online,rating_avg,rating_count,submitted_at,suspended_until,ban_permanent,license_path,selfie_license_path,selfie_trike_path').maybeSingle() : Promise.resolve({ data: null, error: null }),
+        isDriver ? driverProfileQuery() : Promise.resolve({ data: null, error: null }),
+        isDriver ? supabase.from('driver_donations').select('id,amount,method,reference,status,note,created_at,reviewed_at').order('created_at', { ascending: false }).limit(5) : Promise.resolve({ data: [], error: null }),
         ready && !isDriver ? supabase.from('saved_places').select('id,kind,label,latitude,longitude').order('created_at') : Promise.resolve({ data: [], error: null }),
         ready && !isDriver ? supabase.rpc('list_drivers') : Promise.resolve({ data: [], error: null }),
       ])
@@ -58,6 +67,7 @@ export function useAppData(userId: string | undefined): AppData {
         codes: codes as PairingCode[], locations: (loc.data ?? []) as LocationRow[],
         drivers: (drivers.data ?? []) as DriverCard[], trips: tripRows, people,
         driverProfile: (drv.data ?? null) as DriverProfile | null, places: (places.data ?? []) as SavedPlace[],
+        donations: (gifts.error ? [] : gifts.data ?? []) as Donation[],   // table is absent until the donations update is applied
       }
       // Most refreshes find nothing new; skipping them avoids re-rendering the whole app (and the map).
       const sig = JSON.stringify(next)
@@ -94,6 +104,7 @@ export function useAppData(userId: string | undefined): AppData {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'family_members' }, soon)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'trips' }, soon)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'driver_profiles' }, soon)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'driver_donations' }, soon)
       .subscribe()
     const poll = setInterval(() => { if (document.visibilityState === 'visible' && navigator.onLine) load() }, 25000)
     const onBack = () => { if (document.visibilityState === 'visible') load() }

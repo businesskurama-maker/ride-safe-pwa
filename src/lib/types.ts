@@ -21,8 +21,11 @@ export interface DriverProfile {
   phone: string | null; rejection_reason: string | null; is_online: boolean
   rating_avg: number | null; rating_count: number; submitted_at: string | null
   suspended_until: string | null; ban_permanent: boolean
+  access_until?: string | null          // end of the free month / last donated month (absent before the donations update)
   license_path: string | null; selfie_license_path: string | null; selfie_trike_path: string | null
 }
+export interface Donation { id: string; amount: number; method: 'instapay' | 'gcash'; reference: string; status: 'pending' | 'approved' | 'rejected'; note: string | null; created_at: string; reviewed_at: string | null }
+
 export interface DriverCard {
   user_id: string; full_name: string; avatar_url: string | null; vehicle_type: 'trike' | 'motorcycle'; trike_police_number: string | null
   vehicle_desc: string | null; phone: string | null; rating_avg: number | null; rating_count: number

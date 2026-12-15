@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import type { AppData } from '../data'
 import type { GeoShare } from '../hooks'
 import { distanceM, locState, STATE_LABEL, type LocState } from '../lib/util'
@@ -66,11 +66,40 @@ export function useAction() {
 /** Map fills the screen. The side panel sits beside it on wide screens and becomes a pull-up sheet on phones. */
 export function MapPage({ map, children, sheetTitle, sheetBadge, tall }: { map: ReactNode; children: ReactNode; sheetTitle: string; sheetBadge?: string; tall?: boolean }) {
   const [open, setOpen] = useState(true)
+  const [height, setHeight] = useState<number | null>(null)       // set by dragging; null = the normal size
+  const page = useRef<HTMLDivElement>(null), side = useRef<HTMLElement>(null)
+  const drag = useRef<{ y: number; h: number; moved: boolean } | null>(null)
+
+  // On phones the panel is a sheet over the map: drag its handle up to the top of the screen or down to close it.
+  const isSheet = () => !!side.current && getComputedStyle(side.current).position === 'absolute' && window.innerHeight > window.innerWidth
+  const onDown = (e: ReactPointerEvent<HTMLButtonElement>) => {
+    if (!isSheet()) return
+    drag.current = { y: e.clientY, h: side.current!.offsetHeight, moved: false }
+    e.currentTarget.setPointerCapture(e.pointerId)
+  }
+  const onMove = (e: ReactPointerEvent<HTMLButtonElement>) => {
+    const d = drag.current; if (!d) return
+    const dy = d.y - e.clientY
+    if (!d.moved && Math.abs(dy) < 6) return
+    d.moved = true
+    const max = page.current!.clientHeight
+    setOpen(true); setHeight(Math.max(46, Math.min(max, d.h + dy)))
+  }
+  const onUp = () => {
+    const d = drag.current; drag.current = null
+    if (!d) { setOpen(o => !o); return }               // desktop / landscape: the handle is a plain toggle
+    if (!d.moved) { setHeight(null); setOpen(o => !o); return }
+    const max = page.current!.clientHeight, h = side.current!.offsetHeight
+    if (h < 120) { setHeight(null); setOpen(false) }                 // dragged to the bottom: closed
+    else if (h > max * 0.9) setHeight(max)                           // near the top: full screen
+  }
   return (
-    <div className={`map-page ${open ? 'sheet-open' : 'sheet-closed'} ${tall ? 'sheet-tall' : ''}`}>
+    <div ref={page} className={`map-page ${open ? 'sheet-open' : 'sheet-closed'} ${tall ? 'sheet-tall' : ''} ${height != null && open ? 'sheet-sized' : ''}`}>
       <div className="map-col">{map}</div>
-      <aside className="side-col">
-        <button className="sheet-handle" onClick={() => setOpen(o => !o)} aria-expanded={open}>
+      <aside ref={side} className="side-col" style={height != null && open ? ({ '--sheet-h': `${height}px` } as CSSProperties) : undefined}>
+        <button className="sheet-handle" aria-expanded={open} aria-label={`${sheetTitle}. Drag up or down to resize, tap to ${open ? 'close' : 'open'}.`}
+          onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={() => { drag.current = null }}
+          onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setHeight(null); setOpen(o => !o) } }}>
           <i /><b>{sheetTitle}</b>{sheetBadge && <span className="count">{sheetBadge}</span>}<Icon name="chevron" size={18} />
         </button>
         <div className="side-scroll">{children}</div>
