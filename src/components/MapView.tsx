@@ -50,14 +50,23 @@ function circlePolygon(lat: number, lng: number, radius: number, color: string) 
 function pinElement(p: MapPerson, selected: boolean): HTMLDivElement {
   const el = document.createElement('div')
   const c = PIN[p.kind]
-  el.className = `rpin ${p.state} ${selected ? 'selected' : ''} ${p.pair ? 'paired' : ''}`
+  el.className = `rpin ${p.state} ${selected ? 'selected' : ''}`
   el.style.setProperty('--c', c.color); el.style.setProperty('--d', c.dark)
   el.setAttribute('role', 'button'); el.setAttribute('tabindex', '0'); el.setAttribute('aria-label', p.pair ? `${p.name}, driver, riding with ${p.pair.name}` : `${p.name}, ${c.label.toLowerCase()}`)
-  const mate = p.pair ? `<div class="rpin-mate" title="${escapeHtml(p.pair.name)}">${p.pair.avatarUrl ? `<img src="${escapeHtml(p.pair.avatarUrl)}" alt="" referrerpolicy="no-referrer">` : `<span>${escapeHtml(initials(p.pair.name))}</span>`}</div>` : ''
   const face = p.avatarUrl ? `<img src="${escapeHtml(p.avatarUrl)}" alt="" referrerpolicy="no-referrer">` : `<span>${escapeHtml(p.label ?? initials(p.name))}</span>`
+  if (p.pair) {
+    // Rider and driver travelling together: one capsule with both photos side by side.
+    const mate = p.pair.avatarUrl ? `<img src="${escapeHtml(p.pair.avatarUrl)}" alt="" referrerpolicy="no-referrer">` : `<span>${escapeHtml(initials(p.pair.name))}</span>`
+    el.className = `rpin ride-pin ${p.state} ${selected ? 'selected' : ''}`
+    el.innerHTML =
+      `<div class="ride-cap"><div class="ride-face">${face}</div><div class="ride-face mate">${mate}</div><i class="rpin-dot"></i></div>` +
+      `<div class="ride-label"><svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">${PIN_GLYPH[p.kind]}</svg><b>On a ride</b></div>` +
+      `<div class="ride-tail"></div><div class="rpin-base"></div>`
+    return el
+  }
   el.innerHTML =
-    `<div class="rpin-body"><div class="rpin-face">${face}</div>${mate}<i class="rpin-dot"></i>` +
-    `<div class="rpin-tag"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round">${PIN_GLYPH[p.kind]}</svg><b>${p.pair ? 'On a ride' : c.label}</b></div></div>` +
+    `<div class="rpin-body"><div class="rpin-face">${face}</div><i class="rpin-dot"></i>` +
+    `<div class="rpin-tag"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round">${PIN_GLYPH[p.kind]}</svg><b>${c.label}</b></div></div>` +
     `<div class="rpin-base"></div>`
   return el
 }
