@@ -6,7 +6,7 @@ create table public.driver_donations (
   id uuid primary key default gen_random_uuid(),
   driver_id uuid not null references public.profiles(id) on delete cascade,
   amount numeric(10,2) not null check (amount >= 50 and amount <= 100000),
-  method text not null check (method in ('instapay','gcash')),
+  method text not null check (method in ('gcash','gotyme','instapay')),
   reference text not null check (char_length(reference) between 6 and 40),
   receipt_path text not null,
   status text not null default 'pending' check (status in ('pending','approved','rejected')),
@@ -116,7 +116,7 @@ begin
     raise exception 'Only verified drivers can send a donation.';
   end if;
   if p_amount is null or p_amount < 50 or p_amount > 100000 then raise exception 'The donation is at least ₱50.'; end if;
-  if coalesce(p_method,'') not in ('instapay','gcash') then raise exception 'Choose how you paid.'; end if;
+  if coalesce(p_method,'') not in ('gcash','gotyme','instapay') then raise exception 'Choose how you paid.'; end if;
   if char_length(v_ref) not between 6 and 40 then raise exception 'Enter the reference number from your receipt.'; end if;
   if left(coalesce(p_receipt_path,''), char_length(v_prefix)) <> v_prefix then raise exception 'Attach a photo of your receipt.'; end if;
   if exists(select 1 from public.driver_donations where driver_id = auth.uid() and status = 'pending') then

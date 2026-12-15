@@ -366,7 +366,7 @@ label.btn { flex-direction: row; cursor: pointer; }
 .access.soon { border-color: rgba(255, 196, 0, .6); color: var(--text); } .access.soon svg, .access.pending svg { color: var(--yellow); } .access .link { flex: none; font-weight: 700; }
 .donate { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .donate-qr { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 12px; align-items: center; background: var(--bg); border: 1px solid var(--line-soft); border-radius: 16px; padding: 10px; }
-.donate-qr img { width: 150px; height: 150px; object-fit: contain; background: #fff; border-radius: 12px; padding: 4px; } .donate-qr div { display: flex; flex-direction: column; gap: 2px; min-width: 0; } .donate-qr b { font-size: .86rem; } .donate-qr b + small + b { margin-top: 8px; } .donate-qr small { color: var(--muted); font-size: .76rem; line-height: 1.4; }
+.donate-qr img { width: 150px; height: 150px; object-fit: contain; background: #fff; border-radius: 12px; padding: 4px; } .donate-qr div { display: flex; flex-direction: column; gap: 2px; min-width: 0; } .donate-qr b { font-size: .86rem; } .donate-qr div > b:not(:first-child) { margin-top: 8px; } .donate-qr .link { font-size: .78rem; font-weight: 700; margin-top: 4px; align-self: flex-start; } .donate-qr small { color: var(--muted); font-size: .76rem; line-height: 1.4; }
 .doc-card.receipt { flex-direction: row; flex-wrap: wrap; text-align: left; gap: 4px 10px; padding: 10px 12px; } .doc-card.receipt small { flex-basis: 100%; }
 .donate-card { max-width: 560px !important; gap: 12px; } .donate-card h1 { font-size: 1.3rem; }
 @media (min-width: 861px) { .side-col { height: auto !important; } }
@@ -405,7 +405,7 @@ label.btn { flex-direction: row; cursor: pointer; }
   /* The sheet can be dragged by its handle: up to the top of the screen, or down to close. */
   .sheet-handle { touch-action: none; cursor: grab; min-height: 50px; } .sheet-handle > i { width: 46px; height: 5px; background: var(--muted); opacity: .7; }
   .map-page.sheet-sized .side-col { height: var(--sheet-h) !important; max-height: none !important; border-radius: 14px 14px 0 0; } .map-page.sheet-sized .side-col[style*="--sheet-h"] { transition: none; }
-  .donate-qr { grid-template-columns: 124px minmax(0, 1fr); } .donate-qr img { width: 124px; height: 124px; }
+  .donate-qr { grid-template-columns: minmax(0, 1fr); justify-items: center; } .donate-qr img { width: min(210px, 70vw); height: auto; aspect-ratio: 1; } .donate-qr div { width: 100%; }
   /* v1.5 phone: a trip or an opened booking gets a taller sheet so nothing is cut off; no doubled headers */
   .sheet-tall .side-col { max-height: 66%; } .sheet-tall.sheet-closed .side-col { max-height: none; }
   .side-scroll { gap: 9px; scroll-padding-top: 4px; }

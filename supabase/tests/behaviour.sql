@@ -369,7 +369,7 @@ end $$;
 set role authenticated; select t.login('drv');
 do $$ declare v uuid; begin
   assert t.fails(format($q$select public.submit_driver_donation(50, 'instapay', 'REF123456', '%s/r.webp')$q$, auth.uid())), 'a reference number cannot be reused';
-  v := public.submit_driver_donation(100, 'instapay', 'NEWREF7777', auth.uid() || '/r2.webp');
+  v := public.submit_driver_donation(100, 'gotyme', 'NEWREF7777', auth.uid() || '/r2.webp');
   insert into t.vals values ('don', v) on conflict (name) do update set val = excluded.val;
 end $$;
 reset role;

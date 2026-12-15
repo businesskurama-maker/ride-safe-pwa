@@ -58,6 +58,7 @@ export function DonationForm({ data, onDone }: { data: AppData; onDone?: () => v
       <div className="donate-qr">
         {PAY_METHODS.map(m => <img key={m.id} src={m.img} alt={`${m.label} QR code`} hidden={m.id !== method.id} onError={() => setMissing(x => (x.includes(m.id) ? x : [...x, m.id]))} />)}
         <div><b>1. Scan and send {peso(Number(amount) || DONATION_DEFAULT)}</b><small>{method.hint}</small>
+          <a className="link" href={method.img} download={`ride-safe-${method.id}-qr.png`}>Save QR to this phone</a><small>Then open your wallet app and choose “Upload QR”.</small>
           <b>2. Send us the proof</b><small>Type the reference number from your receipt and attach a screenshot or photo of it.</small></div>
       </div>
       <div className="row">

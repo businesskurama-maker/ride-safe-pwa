@@ -2,8 +2,9 @@
 // An entry whose image is missing is simply not offered.
 export const DONATION_DEFAULT = 50
 export const DONATION_MIN = 50
-export const PAY_METHODS: { id: 'instapay' | 'gcash'; label: string; img: string; hint: string }[] = [
-  { id: 'instapay', label: 'InstaPay / QR Ph', img: '/pay/instapay-qr.png', hint: 'Scan with any bank or e-wallet app, including GCash and Maya.' },
-  { id: 'gcash', label: 'GCash', img: '/pay/gcash-qr.png', hint: 'Scan with the GCash app.' },
+// Both are InstaPay (QR Ph) codes, so either can be scanned from any bank or e-wallet app.
+export const PAY_METHODS: { id: 'gcash' | 'gotyme'; label: string; img: string; hint: string }[] = [
+  { id: 'gcash', label: 'GCash', img: '/pay/gcash-qr.png', hint: 'Scan with GCash, or with any bank or e-wallet app that reads QR Ph.' },
+  { id: 'gotyme', label: 'GoTyme', img: '/pay/gotyme-qr.png', hint: 'Scan with GoTyme, or with any bank or e-wallet app that reads QR Ph.' },
 ]
 export const SHARE_URL = 'https://ride-safe.dinkykong.pro/'
