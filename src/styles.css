@@ -493,3 +493,23 @@ label.btn { flex-direction: row; cursor: pointer; }
 .record-main { flex: 1; min-width: 0; display: flex; flex-direction: column; } .record-main b { font-size: .86rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .record-main small { color: var(--muted); font-size: .72rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .record .pill { flex: none; }
 .driver-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; width: 100%; } .driver-stats > div { display: flex; flex-direction: column; align-items: center; padding: 10px 6px; border-radius: 14px; background: var(--bg); border: 1px solid var(--line-soft); } .driver-stats b { font-size: 1.35rem; color: var(--green); line-height: 1.1; } .driver-stats > div:last-child b { color: var(--yellow); } .driver-stats small { color: var(--muted); font-size: .7rem; text-align: center; }
 @media (max-width: 720px) { .trip-chat .trip-chat-list { max-height: 150px; } .chat-head small { display: none; } }
+
+/* v1.9: opening screen (logo + route loading bar, 6 seconds) */
+.intro { position: fixed; inset: 0; z-index: 1000; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 24px;
+  background: radial-gradient(120% 80% at 50% 35%, #0c2033 0%, #050B12 70%); transition: opacity .45s ease; }
+.intro.leaving { opacity: 0; pointer-events: none; }
+.intro-logo { width: min(250px, 58vw); height: auto; aspect-ratio: 1; object-fit: contain; animation: intro-logo .9s cubic-bezier(.2, .9, .3, 1.2) both; filter: drop-shadow(0 10px 30px rgba(25, 181, 254, .25)); }
+.intro-route { width: min(340px, 84vw); height: auto; overflow: visible; }
+.intro-road { fill: none; stroke: #12283b; stroke-width: 12; stroke-linecap: round; }
+.intro-dash { fill: none; stroke: #2a4a66; stroke-width: 1.6; stroke-dasharray: 6 8; stroke-linecap: round; }
+.intro-go { fill: none; stroke: url(#intro-line); stroke-width: 6; stroke-linecap: round; stroke-dasharray: 100; stroke-dashoffset: 100; animation: intro-go 5.3s cubic-bezier(.35, 0, .3, 1) .25s forwards; filter: drop-shadow(0 0 6px rgba(25, 181, 254, .6)); }
+.intro-stop circle { stroke: #050B12; stroke-width: 3; } .intro-stop.a circle { fill: #19B5FE; } .intro-stop.b circle { fill: #FF8A1F; }
+.intro-stop text { fill: #04121d; font: 800 12px Poppins, system-ui, sans-serif; text-anchor: middle; }
+.intro-stop.b { transform-origin: 296px 36px; animation: intro-arrive .5s ease 5.45s both; }
+.intro-rider circle { fill: #050B12; stroke: #19B5FE; stroke-width: 2; }
+.intro-text { margin: 0; color: var(--text); font-size: .9rem; font-weight: 600; animation: intro-fade .6s ease .5s both; }
+.intro-credit { position: absolute; bottom: calc(18px + var(--safe-b, 0px)); color: var(--muted); font-size: .72rem; }
+@keyframes intro-logo { from { opacity: 0; transform: scale(.7) translateY(14px); } to { opacity: 1; transform: none; } }
+@keyframes intro-go { to { stroke-dashoffset: 0; } }
+@keyframes intro-arrive { 0% { transform: scale(1); } 50% { transform: scale(1.45); } 100% { transform: scale(1.15); } }
+@keyframes intro-fade { from { opacity: 0; } to { opacity: 1; } }

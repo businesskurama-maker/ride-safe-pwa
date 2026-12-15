@@ -17,6 +17,7 @@ import { LiveMap } from './pages/LiveMap'
 import { Rides } from './pages/Rides'
 import { Preview } from './pages/Preview'
 import { Admin } from './pages/Admin'
+import { Intro } from './components/Intro'
 import { Settings } from './pages/Settings'
 
 type View = 'map' | 'family' | 'chat' | 'rides' | 'settings'
@@ -122,6 +123,14 @@ export default function App() {
     else if (session && sessionStorage.getItem('rs_goto') === 'admin') { sessionStorage.removeItem('rs_goto'); window.history.replaceState(null, '', '/admin'); setAdminPage(true) }
   }, [adminPage, session])
 
+  // Opening screen: once per app launch (not again when the app reloads itself for an update, and not on the admin page).
+  const [intro, setIntro] = useState(() => {
+    if (adminPage || new URLSearchParams(window.location.search).has('preview')) return false
+    try { if (sessionStorage.getItem('rs_intro')) return false; sessionStorage.setItem('rs_intro', '1') } catch { /* private mode: just show it */ }
+    return true
+  })
+  const endIntro = useCallback(() => setIntro(false), [])
+
   let screen
   if (new URLSearchParams(window.location.search).get('preview') === 'map') screen = <Preview />
   else if (!isConfigured) screen = <div className="setup"><div className="card setup-card"><h1>Setup needed</h1><p className="muted">Add VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY to this deployment, then rebuild.</p></div></div>
@@ -137,5 +146,5 @@ export default function App() {
   else if (data.profile.role === 'child' && !data.family) screen = <Orphaned onDone={data.reload} />
   else screen = <Shell key={data.profile.id + data.profile.role} data={data} session={session} />
 
-  return <ToastHost>{screen}</ToastHost>
+  return <ToastHost>{screen}{intro && <Intro onDone={endIntro} />}</ToastHost>
 }
