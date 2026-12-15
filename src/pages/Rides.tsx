@@ -82,7 +82,7 @@ export function Rides({ data, geo, now }: { data: AppData; geo: GeoShare; now: n
 
   const pins: MapPin[] = []
   if (active) {
-    pins.push({ id: 'pickup', kind: 'pickup', lat: active.pickup_lat, lng: active.pickup_lng, label: active.pickup_label })
+    if (active.status !== 'in_progress') pins.push({ id: 'pickup', kind: 'pickup', lat: active.pickup_lat, lng: active.pickup_lng, label: active.pickup_label })
     pins.push({ id: 'dest', kind: 'dest', lat: active.dest_lat, lng: active.dest_lng, label: active.dest_label })
   } else {
     if (from) pins.push({ id: 'pickup', kind: 'pickup', lat: from.lat, lng: from.lng, label: pickup ? pickName || pickup.label || 'Pickup' : 'Pickup here', draggable: true })

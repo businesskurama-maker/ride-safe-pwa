@@ -28,7 +28,7 @@ export function LiveMap({ data, geo, now, selectedId, onSelect, onStopSharing, o
   const ends = tripEnds(shown, data)
   const line = useRoute(ends.from, ends.to)
   const pins: MapPin[] = shown ? [
-    { id: 'pickup', kind: 'pickup', lat: shown.pickup_lat, lng: shown.pickup_lng, label: shown.pickup_label },
+    ...(shown.status === 'in_progress' ? [] : [{ id: 'pickup', kind: 'pickup' as const, lat: shown.pickup_lat, lng: shown.pickup_lng, label: shown.pickup_label }]),
     { id: 'dest', kind: 'dest', lat: shown.dest_lat, lng: shown.dest_lng, label: shown.dest_label },
   ] : []
 

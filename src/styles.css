@@ -315,8 +315,9 @@ label.btn { flex-direction: row; cursor: pointer; }
 .btn.big { min-height: 50px; font-size: 1rem; border-radius: 14px; }
 
 /* A / B stop pins on the map (teardrop; draggable while booking) */
-/* Above the people pins: the pickup pin usually sits on the rider's own position and must stay grabbable. */
-.stop-pin { display: flex; flex-direction: column; align-items: center; pointer-events: auto; z-index: 6; }
+/* A draggable stop pin stays above the people pins (the pickup usually sits on the rider's own position and must stay
+   grabbable). During a trip the stops are fixed and go underneath, so they never cover the people. */
+.stop-pin { display: flex; flex-direction: column; align-items: center; pointer-events: auto; z-index: 0; } .stop-pin.can-drag { z-index: 6; } .rpin { z-index: 2; }
 .stop-pin i { width: 34px; height: 34px; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); background: var(--blue); border: 2.5px solid #06121C; box-shadow: 0 4px 10px rgba(0, 0, 0, .55); display: grid; place-items: center; margin-bottom: 7px; }
 .stop-pin.dest i { background: var(--orange); } .stop-pin b { transform: rotate(45deg); font: 700 14px Poppins, sans-serif; color: #04263A; }
 .stop-label { margin-bottom: 4px; max-width: 150px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: rgba(5, 11, 18, .92); color: var(--text); font: 600 10.5px Poppins, sans-serif; padding: 3px 8px; border-radius: 8px; border: 1px solid var(--line-soft); }
@@ -366,7 +367,8 @@ label.btn { flex-direction: row; cursor: pointer; }
 
 /* ── v1.6: share QR, donations, resizable sheet ── */
 .qr-btn { width: 40px; height: 40px; flex: none; display: grid; place-items: center; border-radius: 11px; border: 1.5px solid var(--line); background: var(--surface); color: var(--blue); }
-.qr-btn:hover { border-color: var(--blue); } .qr-btn.in-preview { display: grid !important; width: 34px; height: 34px; } .qr-btn.in-topbar { display: none; } .brand { position: relative; } .qr-btn.in-brand { position: absolute; top: 0; left: 0; z-index: 2; }
+.qr-btn:hover { border-color: var(--blue); } .qr-btn.in-preview { display: grid !important; width: 34px; height: 34px; } .qr-btn.in-topbar { display: none; }
+.sidebar nav .share-nav { margin-top: 8px; color: var(--blue); border: 1.5px dashed var(--line); } .sidebar nav .share-nav:hover { border-style: solid; }
 .share-card-qr { display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; } .share-card-qr .qr { border-radius: 16px; max-width: 100%; height: auto; } .share-card-qr b { font-size: 1.05rem; margin-top: 4px; }
 .share-card-qr code { font: 600 .9rem Poppins, sans-serif; color: var(--blue); background: var(--bg); border: 1px solid var(--line-soft); border-radius: 10px; padding: 6px 12px; } .share-card-qr .row { width: 100%; margin-top: 4px; } .share-card-qr .row .btn { flex: 1; }
 .access { display: flex; align-items: center; gap: 8px; font-size: .78rem; color: var(--muted); padding: 8px 12px; border-radius: 12px; border: 1px solid var(--line-soft); background: var(--surface); min-width: 0; } .access span { flex: 1; min-width: 0; } .access svg { flex: none; color: var(--green); }
@@ -408,7 +410,7 @@ label.btn { flex-direction: row; cursor: pointer; }
   .sheet-closed .sheet-handle svg { transform: rotate(-90deg); } .sheet-closed .side-scroll { display: none; } .sheet-closed .sheet-handle { padding-bottom: 12px; }
   .side-scroll { padding: 2px 10px 10px; gap: 8px; } .side-scroll > .card { padding: 11px; }
   .map-info { top: 46px; left: 10px; right: auto; width: min(240px, calc(100% - 20px)); }
-  .qr-btn.in-topbar { display: grid; } .qr-btn.in-brand { display: none; } .topbar { gap: 8px; }
+  .qr-btn.in-topbar { display: grid; } .topbar { gap: 8px; }
   /* The sheet can be dragged by its handle: up to the top of the screen, or down to close. */
   .sheet-handle { touch-action: none; cursor: grab; min-height: 50px; } .sheet-handle > i { width: 46px; height: 5px; background: var(--muted); opacity: .7; }
   .map-page.sheet-sized .side-col { height: var(--sheet-h) !important; max-height: none !important; border-radius: 14px 14px 0 0; } .map-page.sheet-sized .side-col[style*="--sheet-h"] { transition: none; }

@@ -181,7 +181,7 @@ export function DriverPage({ data, geo, now }: { data: AppData; geo: GeoShare; n
   if (access.locked && !current) return <DonationGate data={data} dp={dp} now={now} />
 
   const pins: MapPin[] = focus ? [
-    { id: 'pickup', kind: 'pickup', lat: focus.pickup_lat, lng: focus.pickup_lng, label: focus.pickup_label },
+    ...(focus.status === 'in_progress' ? [] : [{ id: 'pickup', kind: 'pickup' as const, lat: focus.pickup_lat, lng: focus.pickup_lng, label: focus.pickup_label }]),
     { id: 'dest', kind: 'dest', lat: focus.dest_lat, lng: focus.dest_lng, label: focus.dest_label },
   ] : []
   const goOnline = () => run(async () => { await rpc('set_driver_online', { p_online: true }); geo.start(); await data.reload() }, 'You are online')

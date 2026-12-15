@@ -62,9 +62,10 @@ function Shell({ data, session }: { data: AppData; session: Session }) {
   return (
     <div className="shell">
       <aside className="sidebar" aria-label="Main navigation">
-        <div className="brand"><ShareButton className="in-brand" /><img className="brand-full" src="/icons/logo.png" alt="RIDE-SAFE" /><img className="brand-mark" src="/icons/emblem.png" alt="RIDE-SAFE" /></div>
+        <div className="brand"><img className="brand-full" src="/icons/logo.png" alt="RIDE-SAFE" /><img className="brand-mark" src="/icons/emblem.png" alt="RIDE-SAFE" /></div>
         <nav>{nav.map(n => <button key={n.id} className={view === n.id ? 'on' : ''} aria-current={view === n.id ? 'page' : undefined} onClick={() => go(n.id)}>
-          <Icon name={n.icon} /><span>{n.label}</span>{n.badge && <i className="badge" aria-label="Active ride" />}</button>)}</nav>
+          <Icon name={n.icon} /><span>{n.label}</span>{n.badge && <i className="badge" aria-label="Active ride" />}</button>)}
+          <ShareButton className="share-nav" label="Share App" /></nav>
         <div className="sidebar-foot">
           <div className="me"><Avatar name={me.full_name} url={me.avatar_url} size={36} /><div><b>{me.full_name}</b><small>{me.role ? ROLE_LABEL[me.role] : ''}</small></div></div>
           <small className="credit">Created by DinkyKong Suite</small>
