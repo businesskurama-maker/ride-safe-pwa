@@ -104,5 +104,18 @@ export function useAppData(userId: string | undefined): AppData {
     }
   }, [userId, load, patchLocation])
 
+  // During a ride positions are refreshed every 5 seconds as well, so a parent watching the trip never
+  // depends on the live channel alone.
+  const tripLive = state.trips.some(t => t.status === 'accepted' || t.status === 'in_progress')
+  useEffect(() => {
+    if (!userId || !tripLive) return
+    const timer = setInterval(async () => {
+      if (document.visibilityState !== 'visible' || !navigator.onLine) return
+      const { data: rows } = await supabase.from('locations').select('*')
+      for (const row of (rows ?? []) as LocationRow[]) patchLocation(row)
+    }, 5000)
+    return () => clearInterval(timer)
+  }, [userId, tripLive, patchLocation])
+
   return { ...state, loading, error, reload: load, patchLocation }
 }

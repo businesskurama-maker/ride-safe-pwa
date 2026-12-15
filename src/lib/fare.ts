@@ -13,6 +13,9 @@ export const FARE = {
 const inCity = (p: { lat: number; lng: number }) =>
   p.lat >= FARE.cityBox.minLat && p.lat <= FARE.cityBox.maxLat && p.lng >= FARE.cityBox.minLng && p.lng <= FARE.cityBox.maxLng
 
+/** The most a driver may ask for a booking: 10% above the suggested fare (same rule as the database). */
+export const driverFareCap = (suggested: number | null | undefined) => (suggested ? Math.ceil(Number(suggested) * 1.1) : null)
+
 export interface FareSuggestion { amount: number; kind: 'city' | 'intercity'; km: number }
 
 export function suggestFare(distanceM: number, from: { lat: number; lng: number }, to: { lat: number; lng: number }, luggage = false): FareSuggestion {

@@ -24,7 +24,7 @@ function SelfieGate({ data }: { data: AppData }) {
   const toast = useToast()
   const add = async (file?: File) => {
     if (!file) return
-    try { const url = await blobToDataUrl(await resizeImage(file, 160, 20_000)); await run(async () => { await rpc('update_my_profile', { p_full_name: data.profile!.full_name, p_avatar_url: url }); await data.reload() }, 'Driver photo saved') }
+    try { const url = await blobToDataUrl(await resizeImage(file, 256, 32_000)); await run(async () => { await rpc('update_my_profile', { p_full_name: data.profile!.full_name, p_avatar_url: url }); await data.reload() }, 'Driver photo saved') }
     catch (e) { toast((e as Error).message, 'error') }
   }
   return (
@@ -45,7 +45,7 @@ function Verification({ data, missing }: { data: AppData; missing?: boolean }) {
   const [selfie, setSelfie] = useState<File | null>(null); const [selfieUrl, setSelfieUrl] = useState<string | null>(null)
   async function pickSelfie(file?: File) {
     if (!file) return
-    try { setSelfieUrl(await blobToDataUrl(await resizeImage(file, 160, 20_000))); setSelfie(file) } catch (e) { toast((e as Error).message, 'error') }
+    try { setSelfieUrl(await blobToDataUrl(await resizeImage(file, 256, 32_000))); setSelfie(file) } catch (e) { toast((e as Error).message, 'error') }
   }
   const [trike, setTrike] = useState(dp?.trike_police_number ?? ''); const [phone, setPhone] = useState(dp?.phone ?? ''); const [vehicle, setVehicle] = useState(dp?.vehicle_desc ?? '')
   const [consent, setConsent] = useState(false); const [busy, setBusy] = useState(false); const [step, setStep] = useState('')
@@ -145,7 +145,7 @@ function Verification({ data, missing }: { data: AppData; missing?: boolean }) {
 export function DriverPage({ data, geo, now }: { data: AppData; geo: GeoShare; now: number }) {
   const { busy, run } = useAction()
   const me = data.profile!, dp = data.driverProfile
-  const [focusId, setFocusId] = useState<string | null>(null)
+  const [focusId, setFocusId] = useState<string | null>(null); const [openId, setOpenId] = useState<string | null>(null)
   const verified = dp?.status === 'verified'
   const banEnds = dp?.status === 'suspended' && !dp.ban_permanent && dp.suspended_until ? Date.parse(dp.suspended_until) : null
   const banOver = banEnds != null && now >= banEnds
@@ -176,8 +176,8 @@ export function DriverPage({ data, geo, now }: { data: AppData; geo: GeoShare; n
   ] : []
   const goOnline = () => run(async () => { await rpc('set_driver_online', { p_online: true }); geo.start(); await data.reload() }, 'You are online')
   const goOffline = () => run(async () => { await geo.stop(false); await rpc('set_driver_online', { p_online: false }); await data.reload() }, 'You are offline')
-  const accept = (id: string) => run(async () => { await rpc('accept_booking', { p_trip: id }); await data.reload() }, 'Booking accepted')
-  const decline = (id: string) => run(async () => { await rpc('respond_trip', { p_trip: id, p_accept: false }); await data.reload() }, 'Offer declined')
+  const accept = (id: string) => run(async () => { await rpc('accept_booking', { p_trip: id }); setOpenId(null); await data.reload() }, 'Booking accepted')
+  const opened = !current ? offers.find(o => o.t.id === openId)?.t : undefined
 
   const map = (
     <MapView people={mapPeople(data, now, { drivers: false })} pins={pins} now={now}
@@ -185,50 +185,53 @@ export function DriverPage({ data, geo, now }: { data: AppData; geo: GeoShare; n
       title={dp.is_online ? (current ? 'Your trip' : `${offers.length} booking${offers.length === 1 ? '' : 's'} available`) : 'You are offline'}
       emptyHint="Go online and allow location so riders can find you." />
   )
+  const sheetTitle = current ? (current.status === 'in_progress' ? 'On the ride' : 'Going to pickup') : opened ? 'Booking details' : dp.is_online ? 'Bookings' : 'You are offline'
 
   return (
-    <MapPage map={map} sheetTitle={current ? 'Your trip' : 'Bookings'} sheetBadge={current ? undefined : String(offers.length)}>
-      {!current && <div className={`card share-card ${dp.is_online ? 'on' : ''}`}>
-        <span className="share-icon orange"><Icon name="trike" /></span>
-        <div className="share-text"><b>{dp.is_online ? 'Online' : 'Offline'}</b>
-          <small>{dp.is_online ? geo.message || 'Keep this app open so your position stays live.' : 'Go online to see bookings and appear on the riders’ map.'}</small></div>
-        {dp.is_online
-          ? <button className="btn ghost small" disabled={busy || !!current} onClick={goOffline}>Go offline</button>
-          : <button className="btn primary small" disabled={busy} onClick={goOnline}>Go online</button>}
+    <MapPage map={map} sheetTitle={sheetTitle} sheetBadge={current || opened || !dp.is_online ? undefined : String(offers.length)} tall={!!current || !!opened}>
+      {!current && !opened && <div className={`duty ${dp.is_online ? 'on' : ''}`}>
+        <Avatar name={me.full_name} url={me.avatar_url} size={44} />
+        <div className="duty-main"><b>{me.full_name}</b>
+          <small>{vehicleName(dp.vehicle_type)} {dp.trike_police_number} · {dp.rating_count ? `★ ${Number(dp.rating_avg).toFixed(1)} (${dp.rating_count})` : 'New driver'}</small></div>
+        <button type="button" role="switch" aria-checked={dp.is_online} className={`switch ${dp.is_online ? 'on' : ''}`} disabled={busy} onClick={dp.is_online ? goOffline : goOnline}>
+          <span>{dp.is_online ? 'Online' : 'Offline'}</span><i /></button>
       </div>}
       {dp.is_online && geo.status !== 'sharing' && <div className="note error">{geo.message || 'Your location is not being shared.'} <button className="link inline" onClick={geo.start}>Allow location</button></div>}
 
       {current && <TripPanel trip={current} data={data} view="driver" line={line} />}
+      {opened && <TripPanel trip={opened} data={data} view="driver" line={line} onBack={() => setOpenId(null)} />}
 
-      {!current && dp.is_online && <section className="card">
-        <header><h3>Available bookings</h3><span className="count">{offers.length}</span></header>
-        {!offers.length && <p className="muted">No bookings right now. New bookings and fare offers from passengers, children and parents appear here.</p>}
+      {!current && !opened && dp.is_online && <>
+        {!offers.length && <div className="empty-state"><Icon name="clock" size={26} /><b>No bookings right now</b>
+          <small>New bookings and fare offers from passengers, children and parents appear here. Keep this screen open.</small></div>}
         <div className="offer-list">
           {offers.map(({ t, dist }) => {
             const rider = data.people[t.rider_id], direct = t.driver_id === me.id
             return (
-              <div key={t.id} className={`offer ${focus?.id === t.id ? 'on' : ''} ${direct ? 'direct' : ''}`} onClick={() => setFocusId(t.id)}>
-                <div className="offer-top">
-                  <Avatar name={rider?.full_name} url={rider?.avatar_url} size={32} />
-                  <div className="stop-main"><b>{rider?.full_name ?? 'Rider'}{direct && <span className="tag ok">Offered to you</span>}</b>
-                    <small>{timeAgo(t.created_at, now)}{dist != null ? ` · pickup ${fmtDistance(dist)} away` : ''}</small></div>
-                  <b className="offer-fare">{t.fare != null ? peso(t.fare) : 'Fare?'}</b>
-                </div>
-                <div className="offer-route"><span className="dot a">A</span><span>{t.pickup_label}</span><Icon name="chevron" size={14} /><span className="dot b">B</span><span>{t.dest_label}</span></div>
-                {t.note && <small className="muted">“{t.note}”</small>}
-                <div className="row">
-                  {direct && <button className="btn ghost small" disabled={busy} onClick={e => { e.stopPropagation(); decline(t.id) }}>Decline</button>}
-                  <button className="btn primary small" disabled={busy} onClick={e => { e.stopPropagation(); accept(t.id) }}><Icon name="check" size={15} />Accept{t.fare != null ? ` for ${peso(t.fare)}` : ''}</button>
-                </div>
-              </div>
+              <article key={t.id} className={`offer ${focus?.id === t.id ? 'on' : ''} ${direct ? 'direct' : ''}`} onClick={() => setFocusId(t.id)}>
+                <header className="offer-top">
+                  <Avatar name={rider?.full_name} url={rider?.avatar_url} size={38} />
+                  <div className="stop-main"><b>{rider?.full_name ?? 'Rider'}</b>
+                    <small>{direct ? 'Offered to you · ' : ''}{timeAgo(t.created_at, now)}{dist != null ? ` · ${fmtDistance(dist)} away` : ''}</small></div>
+                  <div className="offer-fare"><b>{t.fare != null ? peso(t.fare) : '—'}</b><small>{t.fare != null ? 'cash offer' : 'no offer yet'}</small></div>
+                </header>
+                <ol className="offer-stops">
+                  <li><span className="dot a">A</span><span>{t.pickup_label}</span></li>
+                  <li><span className="dot b">B</span><span>{t.dest_label}</span></li>
+                </ol>
+                {t.note && <p className="trip-note"><Icon name="info" size={14} />{t.note}</p>}
+                <footer className="offer-actions">
+                  <button className="btn ghost small" onClick={e => { e.stopPropagation(); setFocusId(t.id); setOpenId(t.id) }}><Icon name="chat" size={15} />Chat or ask a fare</button>
+                  <button className="btn primary small" disabled={busy} onClick={e => { e.stopPropagation(); accept(t.id) }}><Icon name="check" size={15} />Accept{t.fare != null ? ` ${peso(t.fare)}` : ''}</button>
+                </footer>
+              </article>
             )
           })}
         </div>
-        <p className="fine">Accepting agrees to the rider's fare offer. You can discuss it in the booking chat before starting.</p>
-      </section>}
+      </>}
 
-      {!current && !dp.is_online && <div className="card empty-card small"><Icon name="clock" size={22} /><b>You will not see bookings while offline</b>
-        <small className="muted">{vehicleName(dp.vehicle_type)} · {vehicleNoLabel(dp.vehicle_type)} {dp.trike_police_number} · {dp.rating_count ? `★ ${Number(dp.rating_avg).toFixed(1)} (${dp.rating_count})` : 'No ratings yet'}</small></div>}
+      {!current && !dp.is_online && <div className="empty-state"><Icon name="trike" size={26} /><b>Go online to receive bookings</b>
+        <small>Riders see you on their map only while you are online. Keep the app open so your position stays live.</small></div>}
     </MapPage>
   )
 }

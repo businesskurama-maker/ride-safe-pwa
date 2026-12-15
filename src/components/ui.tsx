@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
 import type { AppData } from '../data'
 import type { GeoShare } from '../hooks'
-import { locState, STATE_LABEL, type LocState } from '../lib/util'
+import { distanceM, locState, STATE_LABEL, type LocState } from '../lib/util'
 import { PIN, pinKindForRelation, pinKindForRole, vehicleNoLabel, type PinKind } from '../lib/roles'
 import { ACTIVE_TRIP, RELATION_LABEL, type Member } from '../lib/types'
 import type { MapPerson } from './MapView'
@@ -64,10 +64,10 @@ export function useAction() {
 
 // ── Page layouts ──────────────────────────────────────────────────────────
 /** Map fills the screen. The side panel sits beside it on wide screens and becomes a pull-up sheet on phones. */
-export function MapPage({ map, children, sheetTitle, sheetBadge }: { map: ReactNode; children: ReactNode; sheetTitle: string; sheetBadge?: string }) {
+export function MapPage({ map, children, sheetTitle, sheetBadge, tall }: { map: ReactNode; children: ReactNode; sheetTitle: string; sheetBadge?: string; tall?: boolean }) {
   const [open, setOpen] = useState(true)
   return (
-    <div className={`map-page ${open ? 'sheet-open' : 'sheet-closed'}`}>
+    <div className={`map-page ${open ? 'sheet-open' : 'sheet-closed'} ${tall ? 'sheet-tall' : ''}`}>
       <div className="map-col">{map}</div>
       <aside className="side-col">
         <button className="sheet-handle" onClick={() => setOpen(o => !o)} aria-expanded={open}>
@@ -140,6 +140,17 @@ export function mapPeople(data: AppData, now: number, opts: { drivers: boolean }
   if (me.role === 'driver') add({ id: me.id, name: me.full_name, subtitle: 'You', avatarUrl: me.avatar_url, kind: pinKindForRole('driver', data.driverProfile?.vehicle_type) })
   if (opts.drivers) for (const d of data.drivers) if (d.is_online)
     add({ id: d.user_id, name: d.full_name, subtitle: `Verified driver · ${vehicleNoLabel(d.vehicle_type).toLowerCase()} ${d.trike_police_number ?? 'n/a'}${d.busy ? ' · on a trip' : ''}`, avatarUrl: d.avatar_url, kind: pinKindForRole('driver', d.vehicle_type) })
+  // Once the fare is agreed and rider and driver are together, they travel as one pin: the driver's pin with
+  // the rider's photo on it. It follows the driver's position; tapping it opens the driver's details.
+  for (const t of data.trips) {
+    if (!t.driver_id || !(t.status === 'in_progress' || (t.status === 'accepted' && t.fare_confirmed))) continue
+    const d = out.get(t.driver_id), r = out.get(t.rider_id)
+    if (!d || !r) continue
+    if (t.status !== 'in_progress' && distanceM(d, r) > 80) continue      // still apart: the driver is on the way
+    const rider = data.people[t.rider_id]
+    out.delete(t.rider_id)
+    out.set(t.driver_id, { ...d, pair: { name: rider?.full_name ?? r.name, avatarUrl: rider?.avatar_url ?? r.avatarUrl }, subtitle: `On a ride with ${rider?.full_name ?? r.name}` })
+  }
   const known = new Set(data.drivers.map(d => d.user_id))
   return [...out.values()].map(p => (known.has(p.id) ? { ...p, noInfo: true } : p))
 }
@@ -151,7 +162,7 @@ export function DriverModal({ driver, onClose, children }: { driver: DriverCard;
   return (
     <Modal title="Verified driver" onClose={onClose}>
       <div className="driver-card">
-        <Avatar name={driver.full_name} url={driver.avatar_url} color={color} size={88} />
+        <ZoomAvatar name={driver.full_name} url={driver.avatar_url} color={color} size={136} />
         <h3>{driver.full_name}<span className="verified"><Icon name="shield" size={14} />Verified</span></h3>
         <span className={`pill ${driver.busy ? 'recent' : driver.is_online ? 'live' : 'off'}`}><i />{driver.busy ? 'On a trip' : driver.is_online ? 'Available now' : 'Offline'}</span>
         <dl className="kv">
@@ -166,4 +177,24 @@ export function DriverModal({ driver, onClose, children }: { driver: DriverCard;
       </div>
     </Modal>
   )
+}
+
+/** A photo that opens large when tapped and closes when tapped again. */
+export function ZoomAvatar({ name, url, color, size }: { name?: string | null; url?: string | null; color?: string; size: number }) {
+  const [big, setBig] = useState(false)
+  useEffect(() => {
+    if (!big) return
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setBig(false) }
+    window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey)
+  }, [big])
+  if (!url) return <Avatar name={name} url={url} color={color} size={size} />
+  return <>
+    <button type="button" className="zoom-avatar" aria-label={`Enlarge photo of ${name ?? 'driver'}`} onClick={() => setBig(true)}>
+      <Avatar name={name} url={url} color={color} size={size} /><span className="zoom-hint"><Icon name="plus" size={12} /></span>
+    </button>
+    {big && <div className="photo-zoom" role="dialog" aria-modal="true" aria-label={`Photo of ${name ?? 'driver'}`} onClick={() => setBig(false)}>
+      <img src={url} alt={name ?? 'Driver'} referrerPolicy="no-referrer" />
+      <b>{name}</b><small>Tap anywhere to go back</small>
+    </div>}
+  </>
 }

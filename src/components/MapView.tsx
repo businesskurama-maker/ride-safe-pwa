@@ -15,10 +15,11 @@ export interface MapPerson {
   avatarUrl?: string | null
   lat: number; lng: number; accuracy: number | null; updatedAt: string | null
   state: LocState
+  pair?: { name: string; avatarUrl?: string | null }   // rider travelling with this driver: both are shown as one pin
   noInfo?: boolean          // the page shows its own details window for this pin (drivers)
 }
 export interface MapRoute { coords: [number, number][]; color: string; dashed?: boolean }
-export interface MapPin { id: string; lat: number; lng: number; label: string; kind: 'pickup' | 'dest' | 'place' }
+export interface MapPin { id: string; lat: number; lng: number; label: string; kind: 'pickup' | 'dest' | 'place'; draggable?: boolean }
 
 interface Props {
   people: MapPerson[]
@@ -27,6 +28,7 @@ interface Props {
   selectedId?: string | null
   onSelect?: (id: string) => void
   onMapTap?: (lat: number, lng: number) => void
+  onPinDrag?: (id: string, lat: number, lng: number) => void
   title: string
   emptyHint: string
   now: number
@@ -48,18 +50,19 @@ function circlePolygon(lat: number, lng: number, radius: number, color: string) 
 function pinElement(p: MapPerson, selected: boolean): HTMLDivElement {
   const el = document.createElement('div')
   const c = PIN[p.kind]
-  el.className = `rpin ${p.state} ${selected ? 'selected' : ''}`
+  el.className = `rpin ${p.state} ${selected ? 'selected' : ''} ${p.pair ? 'paired' : ''}`
   el.style.setProperty('--c', c.color); el.style.setProperty('--d', c.dark)
-  el.setAttribute('role', 'button'); el.setAttribute('tabindex', '0'); el.setAttribute('aria-label', `${p.name}, ${c.label.toLowerCase()}`)
+  el.setAttribute('role', 'button'); el.setAttribute('tabindex', '0'); el.setAttribute('aria-label', p.pair ? `${p.name}, driver, riding with ${p.pair.name}` : `${p.name}, ${c.label.toLowerCase()}`)
+  const mate = p.pair ? `<div class="rpin-mate" title="${escapeHtml(p.pair.name)}">${p.pair.avatarUrl ? `<img src="${escapeHtml(p.pair.avatarUrl)}" alt="" referrerpolicy="no-referrer">` : `<span>${escapeHtml(initials(p.pair.name))}</span>`}</div>` : ''
   const face = p.avatarUrl ? `<img src="${escapeHtml(p.avatarUrl)}" alt="" referrerpolicy="no-referrer">` : `<span>${escapeHtml(p.label ?? initials(p.name))}</span>`
   el.innerHTML =
-    `<div class="rpin-body"><div class="rpin-face">${face}</div><i class="rpin-dot"></i>` +
-    `<div class="rpin-tag"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round">${PIN_GLYPH[p.kind]}</svg><b>${c.label}</b></div></div>` +
+    `<div class="rpin-body"><div class="rpin-face">${face}</div>${mate}<i class="rpin-dot"></i>` +
+    `<div class="rpin-tag"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round">${PIN_GLYPH[p.kind]}</svg><b>${p.pair ? 'On a ride' : c.label}</b></div></div>` +
     `<div class="rpin-base"></div>`
   return el
 }
 
-export function MapView({ people, pins = [], route = null, selectedId, onSelect, onMapTap, title, emptyHint, now }: Props) {
+export function MapView({ people, pins = [], route = null, selectedId, onSelect, onMapTap, onPinDrag, title, emptyHint, now }: Props) {
   const el = useRef<HTMLDivElement>(null)
   const mapRef = useRef<maplibregl.Map | null>(null)
   const markers = useRef(new Map<string, { marker: maplibregl.Marker; key: string }>())
@@ -68,6 +71,8 @@ export function MapView({ people, pins = [], route = null, selectedId, onSelect,
   const snappedRef = useRef(new Set<string>()); const snapSig = useRef('')
   const fitted = useRef(false)
   const tapRef = useRef(onMapTap); tapRef.current = onMapTap
+  const dragRef = useRef(onPinDrag); dragRef.current = onPinDrag
+  const dragging = useRef<string | null>(null)
   const selectRef = useRef(onSelect); selectRef.current = onSelect
   const dataRef = useRef({ people, pins, selectedId, route }); dataRef.current = { people, pins, selectedId, route }
   const [ready, setReady] = useState(false)
@@ -148,19 +153,33 @@ export function MapView({ people, pins = [], route = null, selectedId, onSelect,
       const acc: unknown[] = [], links: unknown[] = [], real: unknown[] = []
       // Markers are kept and moved, not rebuilt: rebuilding every pin on each GPS update was a main cause of lag.
       const keep = new Set<string>()
-      const place = (id: string, key: string, lngLat: [number, number], anchor: 'center' | 'bottom', build: () => HTMLElement) => {
+      const place = (id: string, key: string, lngLat: [number, number], anchor: 'center' | 'bottom', build: () => HTMLElement, drag?: (lat: number, lng: number) => void) => {
         keep.add(id)
         const old = markers.current.get(id)
-        if (old && old.key === key) { old.marker.setLngLat(lngLat); return }
+        if (old && old.key === key) { if (dragging.current !== id) old.marker.setLngLat(lngLat); return }
         old?.marker.remove()
-        markers.current.set(id, { key, marker: new maplibregl.Marker({ element: build(), anchor }).setLngLat(lngLat).addTo(map) })
+        const marker = new maplibregl.Marker({ element: build(), anchor, draggable: !!drag }).setLngLat(lngLat).addTo(map)
+        if (drag) {
+          marker.on('dragstart', () => { dragging.current = id; marker.getElement().classList.add('dragging') })
+          marker.on('dragend', () => { const ll = marker.getLngLat(); marker.getElement().classList.remove('dragging'); dragging.current = null; drag(ll.lat, ll.lng) })
+        }
+        markers.current.set(id, { key, marker })
       }
-      for (const pin of pins) place('pin:' + pin.id, `${pin.kind}|${pin.label}`, [pin.lng, pin.lat], 'center', () => {
-        const node = document.createElement('div')
-        node.className = `place-pin ${pin.kind}`
-        node.innerHTML = `<b>${pin.kind === 'pickup' ? 'A' : pin.kind === 'dest' ? 'B' : '★'}</b><span>${escapeHtml(pin.label)}</span>`
-        return node
-      })
+      for (const pin of pins) {
+        const stop = pin.kind !== 'place'
+        place('pin:' + pin.id, `${pin.kind}|${pin.label}|${!!pin.draggable}`, [pin.lng, pin.lat], stop ? 'bottom' : 'center', () => {
+          const node = document.createElement('div')
+          if (stop) {
+            // Teardrop A / B pin; draggable ones show a grab cursor and can be moved to the exact spot.
+            node.className = `stop-pin ${pin.kind} ${pin.draggable ? 'can-drag' : ''}`
+            node.innerHTML = `<span class="stop-label">${escapeHtml(pin.label)}${pin.draggable ? '<em>drag to move</em>' : ''}</span><i><b>${pin.kind === 'pickup' ? 'A' : 'B'}</b></i>`
+          } else {
+            node.className = 'place-pin place'
+            node.innerHTML = `<b>★</b><span>${escapeHtml(pin.label)}</span>`
+          }
+          return node
+        }, pin.draggable ? (lat, lng) => dragRef.current?.(pin.id, lat, lng) : undefined)
+      }
       people.forEach((p, i) => {
         const color = PIN[p.kind].color
         const shown = positions.get(i)
@@ -173,7 +192,7 @@ export function MapView({ people, pins = [], route = null, selectedId, onSelect,
           real.push({ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [here.lng, here.lat] } })
         }
         const sel = p.id === selectedId
-        place('p:' + p.id, `${p.kind}|${p.state}|${sel}|${p.name}|${p.label ?? ''}|${p.avatarUrl?.length ?? 0}`, shown ? [shown.lng, shown.lat] : [here.lng, here.lat], 'bottom', () => {
+        place('p:' + p.id, `${p.kind}|${p.state}|${sel}|${p.name}|${p.label ?? ''}|${p.avatarUrl?.length ?? 0}|${p.pair?.name ?? ''}`, shown ? [shown.lng, shown.lat] : [here.lng, here.lat], 'bottom', () => {
           const node = pinElement(p, sel)
           const choose = (e: Event) => { e.stopPropagation(); selectRef.current?.(p.id); infoRef.current(p.id) }
           node.addEventListener('click', choose)

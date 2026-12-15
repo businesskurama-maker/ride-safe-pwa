@@ -291,6 +291,54 @@ select t.login('kid'); do $$ begin assert t.fails($q$select public.change_my_rol
 select t.login('sis'); do $$ begin assert t.fails($q$select public.change_my_role('driver')$q$), 'family member cannot change role'; end $$;
 select t.login('pa'); do $$ begin assert t.fails($q$select public.change_my_role('passenger')$q$), 'family owner cannot change role'; end $$;
 
+-- Bargaining (10% cap) and chat before accepting
+reset role;
+do $$ begin
+  update public.profiles set role = 'driver' where id = t.uid('drv');
+  update public.driver_profiles set status = 'verified', is_online = true where user_id = t.uid('drv');
+  update public.trips set status = 'cancelled' where status in ('requested','accepted','in_progress');
+  delete from public.rate_limits;
+end $$;
+set role authenticated; select t.login('pax');
+do $$ declare v uuid; begin
+  v := public.create_booking(null, 11.2,125.0,'Plaza', 11.21,125.02,'Mall', 100, null, 100);
+  insert into t.vals values ('bar', v) on conflict (name) do update set val = excluded.val;
+  assert (select suggested_fare = 100 from public.trips where id = v), 'suggested fare stored';
+end $$;
+select t.login('drv');
+do $$ declare v uuid := (select val from t.vals where name='bar'); begin
+  perform public.send_trip_message(v, 'Is the pickup at the gate?');
+  assert (select count(*) from public.trip_messages where trip_id = v) = 1, 'driver can chat before accepting';
+  assert t.fails(format('select public.accept_booking(%L, 111)', v)), 'cannot ask more than 10% above the suggested fare';
+  perform public.accept_booking(v, 110);
+  assert (select status = 'accepted' and fare = 110 and not fare_confirmed and fare_set_by = auth.uid() from public.trips where id = v), 'accept with a counter-offer waits for the rider';
+  assert t.fails(format('select public.set_trip_fare(%L, 120)', v)), 'cap also applies to later fare changes by the driver';
+  perform public.set_trip_fare(v, 105);
+end $$;
+select t.login('pax');
+do $$ declare v uuid := (select val from t.vals where name='bar'); begin
+  assert (select count(*) from public.trip_messages where trip_id = v) = 1, 'rider sees the driver message';
+  perform public.send_trip_message(v, 'Yes, blue gate');
+  perform public.confirm_trip_fare(v);
+  assert (select fare = 105 and fare_confirmed from public.trips where id = v), 'rider agrees to the counter-offer';
+  perform public.set_trip_fare(v, 500);   -- the rider may offer more (a tip); only the driver is capped
+  perform public.cancel_trip(v);
+  v := public.create_booking(null, 11.2,125.0,'Plaza', 11.21,125.02,'Mall', 60, null, 100);
+  insert into t.vals values ('bar', v) on conflict (name) do update set val = excluded.val;
+end $$;
+select t.login('pa');
+do $$ begin
+  assert t.fails(format($q$select public.send_trip_message(%L, 'hi')$q$, (select val from t.vals where name='bar'))), 'a non-driver stranger cannot write in an open booking chat';
+  assert not public.can_view_trip((select val::uuid from t.vals where name='bar')), 'and cannot read it';
+end $$;
+select t.login('drv');
+do $$ declare v uuid := (select val from t.vals where name='bar'); begin
+  perform public.accept_booking(v, 60);
+  assert (select fare_confirmed and fare = 60 from public.trips where id = v), 'accepting at the rider''s own offer agrees the fare';
+  perform public.cancel_trip(v);
+  perform public.set_driver_online(false);
+end $$;
+
 -- Bans: timed, permanent, lifted by time or by an admin
 reset role;
 do $$ begin

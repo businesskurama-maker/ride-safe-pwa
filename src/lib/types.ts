@@ -34,7 +34,7 @@ export interface Trip {
   id: string; rider_id: string; driver_id: string | null; status: TripStatus
   pickup_lat: number; pickup_lng: number; pickup_label: string
   dest_lat: number; dest_lng: number; dest_label: string; note: string | null
-  fare: number | null; fare_set_by: string | null; fare_confirmed: boolean; arrived_confirmed: boolean
+  fare: number | null; fare_set_by: string | null; fare_confirmed: boolean; arrived_confirmed: boolean; suggested_fare: number | null
   created_at: string; accepted_at: string | null; started_at: string | null; ended_at: string | null
 }
 export interface TripMessage { id: string; trip_id: string; sender_id: string; body: string; created_at: string }
