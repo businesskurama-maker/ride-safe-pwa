@@ -10,7 +10,8 @@ import { Icon } from '../components/Icons'
 import { MapView, type MapPin } from '../components/MapView'
 import { MapPage, mapPeople, useAction, useToast } from '../components/ui'
 import { TripPanel } from './TripPanel'
-import { accessState, dateText, DonationForm, DonationGate } from './Donation'
+import { accessState, DonationForm, DonationGate } from './Donation'
+import { bargainAllowance, BARGAIN_CREDIT_PACK } from '../lib/pay'
 import { Modal } from '../components/ui'
 
 const DOCS = [
@@ -147,11 +148,12 @@ function Verification({ data, missing }: { data: AppData; missing?: boolean }) {
 export function DriverPage({ data, geo, now }: { data: AppData; geo: GeoShare; now: number }) {
   const { busy, run } = useAction()
   const me = data.profile!, dp = data.driverProfile
-  const [focusId, setFocusId] = useState<string | null>(null); const [openId, setOpenId] = useState<string | null>(null); const [donating, setDonating] = useState(false)
+  const [focusId, setFocusId] = useState<string | null>(null); const [openId, setOpenId] = useState<string | null>(null); const [donating, setDonating] = useState<null | 'access' | 'bargain'>(null)
   const verified = dp?.status === 'verified'
   const banEnds = dp?.status === 'suspended' && !dp.ban_permanent && dp.suspended_until ? Date.parse(dp.suspended_until) : null
   const banOver = banEnds != null && now >= banEnds
-  const access = dp ? accessState(dp, data.donations, now) : { until: null, pending: null, rejected: null, expired: false, locked: false, daysLeft: null }
+  const access = dp ? accessState(dp, data.donations, now) : { until: null, pending: null, rejected: null, expired: false, promo: false, creditsPending: null, locked: false, daysLeft: null }
+  const allowance = bargainAllowance(data.bargains, me.id, dp?.bargain_credits, now)
   useEffect(() => {
     if (!access.locked) return
     rpc('refresh_my_driver_status').then(() => data.reload()).catch(() => {})      // takes an expired driver offline on the server too
@@ -209,11 +211,16 @@ export function DriverPage({ data, geo, now }: { data: AppData; geo: GeoShare; n
       {!current && !opened && access.until != null && <div className={`access ${access.pending ? 'pending' : access.daysLeft! <= 5 ? 'soon' : ''}`}>
         <Icon name={access.pending ? 'clock' : 'shield'} size={16} />
         <span>{access.pending ? `Donation of ${peso(access.pending.amount)} is being checked` : access.expired ? 'Your month has ended' : `Active until ${new Date(access.until).toLocaleDateString('en-PH', { month: 'short', day: 'numeric' })} · ${access.daysLeft} day${access.daysLeft === 1 ? '' : 's'} left`}</span>
-        {!access.pending && <button type="button" className="link" onClick={() => setDonating(true)}>{access.daysLeft! <= 5 ? 'Donate now' : 'Donate'}</button>}
+        {!access.pending && <button type="button" className="link" onClick={() => setDonating('access')}>{access.promo ? 'Donate · get 2 months' : access.daysLeft! <= 5 ? 'Donate now' : 'Donate'}</button>}
       </div>}
-      {donating && <Modal title="Donate for one more month" onClose={() => setDonating(false)}>
-        <p className="muted">A donation from ₱50 adds one month to your driver account, counted from the end of your current month.</p>
-        <DonationForm data={data} onDone={() => setDonating(false)} />
+      {!current && !opened && data.bargains !== null && dp.bargain_credits !== undefined && <div className={`access ${allowance.left + allowance.credits === 0 ? 'soon' : ''}`}>
+        <Icon name="chat" size={16} />
+        <span>{access.creditsPending ? 'Bargain credits are being checked' : `Bargain offers: ${allowance.left} of ${allowance.perDay} left today${allowance.credits ? ` · ${allowance.credits} credits` : ''}`}</span>
+        {!access.creditsPending && <button type="button" className="link" onClick={() => setDonating('bargain')}>Get {BARGAIN_CREDIT_PACK} credits</button>}
+      </div>}
+      {donating && <Modal title="Donate to RIDE-SAFE" onClose={() => setDonating(null)}>
+        <p className="muted">A donation adds driving time to your account, counted from the end of your current month, or gives you {BARGAIN_CREDIT_PACK} bargain credits.</p>
+        <DonationForm data={data} purpose={donating} onDone={() => setDonating(null)} />
       </Modal>}
       {dp.is_online && geo.status !== 'sharing' && <div className="note error">{geo.message || 'Your location is not being shared.'} <button className="link inline" onClick={geo.start}>Allow location</button></div>}
 
@@ -226,6 +233,7 @@ export function DriverPage({ data, geo, now }: { data: AppData; geo: GeoShare; n
         <div className="offer-list">
           {offers.map(({ t, dist }) => {
             const rider = data.people[t.rider_id], direct = t.driver_id === me.id
+            const bid = data.bargains?.find(b => b.trip_id === t.id && b.driver_id === me.id)
             return (
               <article key={t.id} className={`offer ${focus?.id === t.id ? 'on' : ''} ${direct ? 'direct' : ''}`} onClick={() => setFocusId(t.id)}>
                 <header className="offer-top">
@@ -239,8 +247,10 @@ export function DriverPage({ data, geo, now }: { data: AppData; geo: GeoShare; n
                   <li><span className="dot b">B</span><span>{t.dest_label}</span></li>
                 </ol>
                 {t.note && <p className="trip-note"><Icon name="info" size={14} />{t.note}</p>}
+                {bid && bid.status !== 'approved' && <p className={`bid-state ${bid.status === 'pending' ? 'wait' : 'no'}`}><Icon name={bid.status === 'pending' ? 'clock' : 'info'} size={15} />
+                  <span>{bid.status === 'pending' ? <>You asked <b>{peso(bid.fare)}</b>. Waiting for the rider.</> : <>The rider did not approve {peso(bid.fare)}. Take {peso(t.fare)} or leave it.</>}</span></p>}
                 <footer className="offer-actions">
-                  {(direct || t.suggested_fare !== undefined) && <button className="btn ghost small" onClick={e => { e.stopPropagation(); setFocusId(t.id); setOpenId(t.id) }}><Icon name="chat" size={15} />Chat or ask a fare</button>}
+                  {(direct || t.suggested_fare !== undefined) && <button className="btn ghost small" onClick={e => { e.stopPropagation(); setFocusId(t.id); setOpenId(t.id) }}><Icon name="chat" size={15} />{data.bargains !== null && t.fare != null && !bid ? 'Chat or bargain' : 'Chat'}</button>}
                   <button className="btn primary small" disabled={busy} onClick={e => { e.stopPropagation(); accept(t.id) }}><Icon name="check" size={15} />Accept{t.fare != null ? ` ${peso(t.fare)}` : ''}</button>
                 </footer>
               </article>

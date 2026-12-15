@@ -7,6 +7,7 @@ import { PIN, pinKindForRole, vehicleName, vehicleNoLabel } from '../lib/roles'
 import type { RouteLine } from '../lib/route'
 import { fmtDistance } from '../lib/util'
 import { driverFareCap } from '../lib/fare'
+import { bargainAllowance } from '../lib/pay'
 import { Avatar } from '../components/Avatar'
 import { Icon } from '../components/Icons'
 import { ZoomAvatar, Modal, useAction, useToast } from '../components/ui'
@@ -41,12 +42,16 @@ export function TripPanel({ trip, data, view, line, onBack }: { trip: Trip; data
   const canChat = open && view !== 'family' && (!!trip.driver_id || preChat)
   const offer = view === 'driver' && trip.status === 'requested'          // the driver is still deciding
   const cap = driverFareCap(trip.suggested_fare)
-  const base = trip.fare ?? trip.suggested_fare ?? null
-  // What the driver may ask: the rider's offer as it is, or up to 10% above the suggested fare.
-  const asks = base == null ? [] : [...new Set([Number(base), ...(cap ? [Math.round(Number(trip.suggested_fare) * 1.05), cap] : [])].filter(v => !cap || v <= Math.max(cap, Number(base))))].sort((a, b) => a - b)
+  // Bargaining: a driver may ask a higher fare once per booking, at most 15% above the suggested fare. The booking
+  // stays open meanwhile. (data.bargains is null until the database update for this is applied.)
+  const riderFare = trip.fare != null ? Number(trip.fare) : null
+  const top = cap ?? (riderFare != null ? Math.ceil(riderFare * 1.15) : null)
+  const asks = riderFare == null || top == null ? [] : [...new Set([Math.ceil(riderFare * 1.05), Math.ceil(riderFare * 1.1), top])].filter(v => v > riderFare && v <= top).sort((a, b) => a - b)
   const [ask, setAsk] = useState<number | null>(null)
-  const chosenFare = ask ?? (trip.fare != null ? Number(trip.fare) : asks[0] ?? null)
-  const asking = chosenFare != null && (trip.fare == null || chosenFare !== Number(trip.fare)) ? chosenFare : null
+  const myBid = data.bargains?.find(b => b.trip_id === trip.id && b.driver_id === me.id)
+  const bids = (data.bargains ?? []).filter(b => b.trip_id === trip.id && b.status === 'pending')
+  const allowance = bargainAllowance(data.bargains, me.id, data.driverProfile?.bargain_credits, Date.now())
+  const answer = (id: string, approve: boolean) => run(async () => { await rpc('answer_bargain', { p_bargain: id, p_approve: approve }); await data.reload() }, approve ? 'Fare agreed. Your driver is on the way.' : 'Offer declined. Your booking stays open.')
   const nameOf = (id: string) => (id === trip.rider_id ? rider?.full_name : data.people[id]?.full_name ?? data.drivers.find(d => d.user_id === id)?.full_name) ?? (id === trip.rider_id ? 'Rider' : 'Driver')
 
   const fetchMessages = useCallback(async () => {
@@ -117,18 +122,34 @@ export function TripPanel({ trip, data, view, line, onBack }: { trip: Trip; data
       {trip.note && <p className="trip-note"><Icon name="info" size={14} />{trip.note}</p>}
 
       {canFare && !offer && trip.fare != null && !trip.fare_confirmed && !fareMine && <button className="btn primary small" disabled={busy} onClick={() => act('confirm_trip_fare', 'Fare agreed')}><Icon name="check" size={15} />Agree to {peso(trip.fare)}</button>}
-      {offer && asks.length > 1 && <div className="bargain">
-        <small>Fare you accept{cap ? ` · you can ask up to ${peso(cap)} (10% above the suggested ${peso(trip.suggested_fare!)})` : ''}</small>
-        <div className="seg">{asks.map(v => <button type="button" key={v} className={chosenFare === v ? 'on' : ''} onClick={() => setAsk(v)}>{peso(v)}{v === Number(trip.fare) ? ' · offer' : v === cap ? ' · max' : ''}</button>)}</div>
+      {offer && data.bargains !== null && riderFare != null && <div className="bargain">
+        {!myBid && asks.length > 0 && (allowance.left + allowance.credits > 0 ? <>
+          <small><b>Bargain once</b> · ask up to {peso(top)}{cap ? ` (15% above the suggested ${peso(trip.suggested_fare)})` : ''} · {allowance.left} of {allowance.perDay} left today{allowance.credits ? ` + ${allowance.credits} credits` : ''}</small>
+          <div className="seg">{asks.map(v => <button type="button" key={v} className={ask === v ? 'on' : ''} aria-pressed={ask === v} onClick={() => setAsk(ask === v ? null : v)}>{peso(v)}{v === top ? ' · max' : ''}</button>)}</div>
+          {ask != null && <button type="button" className="btn ghost" disabled={busy} onClick={() => act('offer_bargain', 'Bargain sent. The rider will approve or decline.', { p_fare: ask }).then(ok => { if (ok) setAsk(null) })}><Icon name="chat" size={16} />Send my one bargain offer: {peso(ask)}</button>}
+        </> : <small>You have used your {allowance.perDay} bargain offers for today. Get 50 bargain credits from the Drive screen, or accept the rider's offer.</small>)}
+        {!myBid && asks.length === 0 && <small>The rider already offers the highest fare allowed for this trip, so there is nothing to bargain.</small>}
+        {myBid?.status === 'pending' && <p className="bid-state wait"><Icon name="clock" size={15} /><span>You asked <b>{peso(myBid.fare)}</b>. Waiting for the rider to approve. You can still accept {peso(riderFare)} now, and another driver may take it first.</span></p>}
+        {myBid?.status === 'declined' && <p className="bid-state no"><Icon name="info" size={15} /><span>The rider did not approve {peso(myBid.fare)}. Take the rider's offer of <b>{peso(riderFare)}</b>, or leave this booking.</span></p>}
+      </div>}
+      {view !== 'driver' && trip.status === 'requested' && bids.length > 0 && <div className="bids">
+        {bids.map(b => { const d = data.drivers.find(x => x.user_id === b.driver_id); return (
+          <div className="bid" key={b.id}>
+            <ZoomAvatar name={d?.full_name} url={d?.avatar_url} color={PIN[pinKindForRole('driver', d?.vehicle_type)].color} size={42} />
+            <div className="bid-main"><b>{d?.full_name ?? 'A verified driver'} asks {peso(b.fare)}</b>
+              <small>{d ? `${vehicleName(d.vehicle_type)} ${d.trike_police_number ?? ''}${d.rating_count ? ` · ★ ${Number(d.rating_avg).toFixed(1)}` : ''} · ` : ''}your offer is {peso(riderFare)}</small></div>
+            {view === 'rider' && <><button type="button" className="btn primary small" disabled={busy} onClick={() => answer(b.id, true)}>Approve</button>
+              <button type="button" className="btn ghost small" disabled={busy} onClick={() => answer(b.id, false)}>Decline</button></>}
+          </div>) })}
       </div>}
       {canFare && !offer && (fareOpen || trip.fare == null) && <form className="fare-edit" onSubmit={e => { e.preventDefault(); if (fare) act('set_trip_fare', 'Fare offer sent', { p_fare: Number(fare) }).then(ok => { if (ok) { setFare(''); setFareOpen(false) } }) }}>
-        <input inputMode="decimal" aria-label="Fare in pesos" placeholder={view === 'driver' && cap ? `New fare, up to ₱${cap}` : 'New fare in ₱'} value={fare} onChange={e => setFare(e.target.value.replace(/[^0-9.]/g, ''))} />
+        <input inputMode="decimal" aria-label="Fare in pesos" placeholder={view === 'driver' && trip.fare != null ? 'Lower fare in ₱' : 'New fare in ₱'} value={fare} onChange={e => setFare(e.target.value.replace(/[^0-9.]/g, ''))} />
         <button className="btn ghost small" disabled={busy || !fare}>{trip.fare == null ? 'Offer fare' : 'Send new offer'}</button>
       </form>}
 
       <div className="trip-actions">
         {view === 'driver' && trip.status === 'requested' && <>
-          <button className="btn primary" disabled={busy} onClick={() => act('accept_booking', asking ? 'Accepted. Waiting for the rider to agree to your fare.' : 'Booking accepted', asking ? { p_fare: asking } : {})}><Icon name="check" size={18} />{asking ? `Accept, ask ${peso(asking)}` : trip.fare != null ? `Accept ${peso(trip.fare)}` : 'Accept ride'}</button>
+          <button className="btn primary" disabled={busy} onClick={() => act('accept_booking', 'Booking accepted')}><Icon name="check" size={18} />{trip.fare != null ? `Accept ${peso(trip.fare)}` : 'Accept ride'}</button>
           {trip.driver_id && <button className="btn ghost" disabled={busy} onClick={() => act('respond_trip', 'Offer declined', { p_accept: false })}>Decline</button>}
         </>}
         {view !== 'family' && trip.status === 'accepted' && <button className="btn primary" disabled={busy} onClick={() => act('start_trip', 'Ride started')}><Icon name="trike" size={18} />{view === 'driver' ? 'Rider on board · start' : "I'm on board · start"}</button>}

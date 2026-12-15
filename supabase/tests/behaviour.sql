@@ -196,9 +196,10 @@ do $$ declare v uuid := (select val::uuid from t.vals where name='trip'); begin
   assert (select count(*) from public.locations where user_id = t.uid('kid')) = 1, 'driver sees rider during trip';
   assert (select count(*) from public.locations where user_id = t.uid('pa')) = 0, 'driver never sees rider''s family';
   assert (select count(*) from public.family_messages) = 0, 'driver cannot read family chat';
-  perform public.set_trip_fare(v, 40);
+  perform public.set_trip_fare(v, 30);
+  assert t.fails(format('select public.set_trip_fare(%L, 40)', v)), 'driver cannot raise the fare after accepting';
   assert t.fails(format('select public.confirm_trip_fare(%L)', v)), 'cannot confirm own offer';
-  perform public.send_trip_message(v, '40 pesos');
+  perform public.send_trip_message(v, '30 pesos');
 end $$;
 
 select t.login('pax');
@@ -227,7 +228,7 @@ do $$ declare v uuid := (select val::uuid from t.vals where name='trip'); begin
   assert t.fails(format('select public.cancel_trip(%L)', v)), 'cannot cancel once moving';
   assert t.fails(format($q$select public.rate_driver(%L,5)$q$, v)), 'cannot rate before completion';
   perform public.complete_trip(v);
-  assert (select arrived_confirmed and fare = 40 and fare_confirmed from public.trips where id = v), 'arrival + fare recorded';
+  assert (select arrived_confirmed and fare = 30 and fare_confirmed from public.trips where id = v), 'arrival + fare recorded';
   perform public.rate_driver(v, 5, 'Safe driver');
   assert t.fails(format($q$select public.rate_driver(%L,1)$q$, v)), 'one rating per trip';
   perform public.report_driver(v, 'Overcharging', 'test');
@@ -291,11 +292,13 @@ select t.login('kid'); do $$ begin assert t.fails($q$select public.change_my_rol
 select t.login('sis'); do $$ begin assert t.fails($q$select public.change_my_role('driver')$q$), 'family member cannot change role'; end $$;
 select t.login('pa'); do $$ begin assert t.fails($q$select public.change_my_role('passenger')$q$), 'family owner cannot change role'; end $$;
 
--- Bargaining (10% cap) and chat before accepting
+-- Bargaining: one offer per driver per booking, 15% cap, rider approves or declines; chat before accepting
 reset role;
 do $$ begin
   update public.profiles set role = 'driver' where id = t.uid('drv');
   update public.driver_profiles set status = 'verified', is_online = true where user_id = t.uid('drv');
+  insert into public.driver_profiles(user_id, status, is_online) values (t.uid('evil'), 'verified', true)
+    on conflict (user_id) do update set status = 'verified', is_online = true;      -- a second driver
   update public.trips set status = 'cancelled' where status in ('requested','accepted','in_progress');
   delete from public.rate_limits;
 end $$;
@@ -304,37 +307,102 @@ do $$ declare v uuid; begin
   v := public.create_booking(null, 11.2,125.0,'Plaza', 11.21,125.02,'Mall', 100, null, 100);
   insert into t.vals values ('bar', v) on conflict (name) do update set val = excluded.val;
   assert (select suggested_fare = 100 from public.trips where id = v), 'suggested fare stored';
+  assert not public.am_i_admin(), 'a rider is not an admin';
+end $$;
+select t.login('drv');
+do $$ declare v uuid := (select val from t.vals where name='bar'); b uuid; begin
+  perform public.send_trip_message(v, 'Is the pickup at the gate?');
+  assert t.fails(format('select public.accept_booking(%L, 110)', v)), 'accepting cannot change the fare';
+  assert t.fails(format('select public.offer_bargain(%L, 116)', v)), 'cannot ask more than 15% above the suggested fare';
+  assert t.fails(format('select public.offer_bargain(%L, 100)', v)), 'a bargain must be above the rider''s offer';
+  b := public.offer_bargain(v, 115);
+  insert into t.vals values ('bid', b) on conflict (name) do update set val = excluded.val;
+  assert (select status = 'requested' and driver_id is null and fare = 100 from public.trips where id = v), 'a bargain offer does not take the booking';
+  assert (select count(*) from public.trip_messages where trip_id = v) = 2, 'the bargain is posted in the booking chat';
+  assert t.fails(format('select public.offer_bargain(%L, 110)', v)), 'only one bargain offer per booking';
+  assert t.fails(format('select public.answer_bargain(%L, true)', b)), 'the driver cannot approve their own bargain';
+end $$;
+select t.login('evil');
+do $$ begin assert (select count(*) from public.trip_bargains) = 0, 'another driver cannot see the bargain'; end $$;
+select t.login('pax');
+do $$ declare b uuid := (select val from t.vals where name='bid'); begin
+  assert (select count(*) from public.trip_bargains) = 1, 'the rider sees the bargain';
+  perform public.answer_bargain(b, false);
+  assert (select status = 'declined' from public.trip_bargains where id = b), 'rider declined';
+  assert t.fails(format('select public.answer_bargain(%L, true)', b)), 'a bargain is answered once';
 end $$;
 select t.login('drv');
 do $$ declare v uuid := (select val from t.vals where name='bar'); begin
-  perform public.send_trip_message(v, 'Is the pickup at the gate?');
-  assert (select count(*) from public.trip_messages where trip_id = v) = 1, 'driver can chat before accepting';
-  assert t.fails(format('select public.accept_booking(%L, 111)', v)), 'cannot ask more than 10% above the suggested fare';
-  perform public.accept_booking(v, 110);
-  assert (select status = 'accepted' and fare = 110 and not fare_confirmed and fare_set_by = auth.uid() from public.trips where id = v), 'accept with a counter-offer waits for the rider';
-  assert t.fails(format('select public.set_trip_fare(%L, 120)', v)), 'cap also applies to later fare changes by the driver';
-  perform public.set_trip_fare(v, 105);
+  assert t.fails(format('select public.offer_bargain(%L, 105)', v)), 'no second bargain after a decline';
+  perform public.accept_booking(v);                                        -- the driver takes the rider's last offer
+  assert (select status = 'accepted' and fare = 100 and fare_confirmed from public.trips where id = v), 'driver takes the last offer after a declined bargain';
+  assert t.fails(format('select public.set_trip_fare(%L, 110)', v)), 'the driver cannot raise the fare after accepting';
+  perform public.set_trip_fare(v, 95);
 end $$;
 select t.login('pax');
 do $$ declare v uuid := (select val from t.vals where name='bar'); begin
-  assert (select count(*) from public.trip_messages where trip_id = v) = 1, 'rider sees the driver message';
-  perform public.send_trip_message(v, 'Yes, blue gate');
   perform public.confirm_trip_fare(v);
-  assert (select fare = 105 and fare_confirmed from public.trips where id = v), 'rider agrees to the counter-offer';
-  perform public.set_trip_fare(v, 500);   -- the rider may offer more (a tip); only the driver is capped
+  perform public.set_trip_fare(v, 500);   -- the rider may offer more (a tip); only the driver is limited
   perform public.cancel_trip(v);
-  v := public.create_booking(null, 11.2,125.0,'Plaza', 11.21,125.02,'Mall', 60, null, 100);
+  v := public.create_booking(null, 11.2,125.0,'Plaza', 11.21,125.02,'Mall', 100, null, 100);
   insert into t.vals values ('bar', v) on conflict (name) do update set val = excluded.val;
 end $$;
 select t.login('pa');
 do $$ begin
   assert t.fails(format($q$select public.send_trip_message(%L, 'hi')$q$, (select val from t.vals where name='bar'))), 'a non-driver stranger cannot write in an open booking chat';
   assert not public.can_view_trip((select val::uuid from t.vals where name='bar')), 'and cannot read it';
+  assert t.fails(format('select public.offer_bargain(%L, 110)', (select val from t.vals where name='bar'))), 'a non-driver cannot bargain';
 end $$;
+-- rider approves a bargain: that driver gets the booking at the bargained fare
 select t.login('drv');
+do $$ declare v uuid := (select val from t.vals where name='bar'); b uuid; begin
+  b := public.offer_bargain(v, 110);
+  insert into t.vals values ('bid', b) on conflict (name) do update set val = excluded.val;
+end $$;
+select t.login('pax');
 do $$ declare v uuid := (select val from t.vals where name='bar'); begin
-  perform public.accept_booking(v, 60);
-  assert (select fare_confirmed and fare = 60 from public.trips where id = v), 'accepting at the rider''s own offer agrees the fare';
+  perform public.answer_bargain((select val::uuid from t.vals where name='bid'), true);
+  assert (select status = 'accepted' and fare = 110 and fare_confirmed and driver_id = t.uid('drv') from public.trips where id = v), 'approved bargain assigns the driver at the new fare';
+  perform public.cancel_trip(v);
+  v := public.create_booking(null, 11.2,125.0,'Plaza', 11.21,125.02,'Mall', 100, null, 100);
+  insert into t.vals values ('bar', v) on conflict (name) do update set val = excluded.val;
+end $$;
+-- while one driver bargains, another driver can take the rider's offer
+select t.login('drv');
+do $$ begin insert into t.vals values ('bid', public.offer_bargain((select val::uuid from t.vals where name='bar'), 112)) on conflict (name) do update set val = excluded.val; end $$;
+select t.login('evil');
+do $$ declare v uuid := (select val from t.vals where name='bar'); begin
+  perform public.accept_booking(v);
+  assert (select driver_id = t.uid('evil') and fare = 100 from public.trips where id = v), 'another driver took the rider''s offer';
+end $$;
+select t.login('pax');
+do $$ begin
+  assert (select status = 'declined' from public.trip_bargains where id = (select val::uuid from t.vals where name='bid')), 'the open bargain closed when the booking was taken';
+  perform public.cancel_trip((select val::uuid from t.vals where name='bar'));
+end $$;
+-- 20 bargain offers a day, then bought credits
+reset role;
+do $$ declare i int; v uuid; begin
+  delete from public.trip_bargains where driver_id = t.uid('drv');
+  for i in 1..20 loop
+    insert into public.trips(rider_id, pickup_lat, pickup_lng, pickup_label, dest_lat, dest_lng, dest_label, fare, suggested_fare, status)
+    values (t.uid('pb'), 11.2,125.0,'P', 11.21,125.02,'D', 100, 100, 'cancelled') returning id into v;
+    insert into public.trip_bargains(trip_id, driver_id, fare, status) values (v, t.uid('drv'), 110, 'declined');
+  end loop;
+  update public.driver_profiles set is_online = false where user_id = t.uid('evil');
+  delete from public.rate_limits;
+end $$;
+set role authenticated; select t.login('pax');
+do $$ begin insert into t.vals values ('bar', public.create_booking(null, 11.2,125.0,'Plaza', 11.21,125.02,'Mall', 100, null, 100)) on conflict (name) do update set val = excluded.val; end $$;
+select t.login('drv');
+do $$ begin assert t.fails(format('select public.offer_bargain(%L, 110)', (select val from t.vals where name='bar'))), 'the 21st bargain of the day needs credits'; end $$;
+reset role; update public.driver_profiles set bargain_credits = 2 where user_id = t.uid('drv');
+set role authenticated; select t.login('drv');
+do $$ declare v uuid := (select val from t.vals where name='bar'); begin
+  perform public.offer_bargain(v, 110);
+  assert (select bargain_credits = 1 from public.driver_profiles where user_id = auth.uid()), 'a credit is used after the daily 20';
+  assert (select used_credit from public.trip_bargains where trip_id = v), 'and recorded on the bargain';
+  perform public.accept_booking(v);
   perform public.cancel_trip(v);
   perform public.set_driver_online(false);
 end $$;
@@ -342,17 +410,19 @@ end $$;
 -- Free month, then a donation checked by an admin
 reset role;
 do $$ begin
-  update public.driver_profiles set status = 'verified', is_online = false, access_until = now() - interval '1 hour' where user_id = t.uid('drv');
+  update public.driver_profiles set status = 'verified', is_online = false, access_until = now() - interval '1 hour', free_until = now() - interval '1 hour' where user_id = t.uid('drv');
   delete from public.rate_limits;
 end $$;
 set role authenticated; select t.login('drv');
 do $$ declare v uuid; begin
   assert t.fails('select public.set_driver_online(true)'), 'cannot go online after the free month';
-  assert t.fails(format($q$select public.submit_driver_donation(20, 'gcash', 'REF123456', '%s/r.webp')$q$, auth.uid())), 'minimum donation is 50';
+  assert t.fails(format($q$select public.submit_driver_donation(0, 'gcash', 'REF123456', '%s/r.webp')$q$, auth.uid())), 'a donation needs an amount';
+  assert t.fails(format($q$select public.submit_driver_donation(50, 'gcash', 'REF123456', '%s/r.webp', 'other')$q$, auth.uid())), 'unknown purpose refused';
   assert t.fails($q$select public.submit_driver_donation(50, 'gcash', 'REF123456', 'someone-else/r.webp')$q$), 'receipt must be the driver''s own upload';
   v := public.submit_driver_donation(50, 'gcash', 'ref 123456', auth.uid() || '/r.webp');
   assert (select reference = 'REF123456' and status = 'pending' from public.driver_donations where id = v), 'donation recorded';
   assert t.fails(format($q$select public.submit_driver_donation(50, 'gcash', 'OTHER99999', '%s/r.webp')$q$, auth.uid())), 'one pending donation at a time';
+  insert into t.vals values ('cred', public.submit_driver_donation(50, 'gcash', 'CREDIT0001', auth.uid() || '/c.webp', 'bargain')) on conflict (name) do update set val = excluded.val;
   perform public.set_driver_online(true);          -- grace while the donation is being checked
   assert t.fails(format('select public._admin_review_donation(%L, true, null, %L)', v, 'dinkykongsupport@gmail.com')), 'review is server-only';
   insert into t.vals values ('don', v) on conflict (name) do update set val = excluded.val;
@@ -363,6 +433,10 @@ do $$ declare v uuid := (select val::uuid from t.vals where name='don'); begin
   perform public._admin_review_donation(v, true, null, 'dinkykongsupport@gmail.com');
   assert (select access_until > now() + interval '27 days' and access_until < now() + interval '32 days' from public.driver_profiles where user_id = t.uid('drv')), 'approval adds one month from now';
   assert t.fails(format('select public._admin_review_donation(%L, true, null, %L)', v, 'dinkykongsupport@gmail.com')), 'a donation is reviewed once';
+  assert (select months_granted = 1 from public.driver_donations where id = v), 'a donation after the free month gives one month';
+  perform public._admin_review_donation((select val::uuid from t.vals where name='cred'), true, null, 'dinkykongsupport@gmail.com');
+  assert (select bargain_credits = 51 from public.driver_profiles where user_id = t.uid('drv')), 'a bargain donation adds 50 credits and no driving time';
+  assert (select access_until < now() + interval '32 days' from public.driver_profiles where user_id = t.uid('drv')), 'credits do not add months';
   -- a rejected donation: no grace, taken offline
   update public.driver_profiles set access_until = now() - interval '1 hour', is_online = true where user_id = t.uid('drv');
 end $$;
@@ -377,6 +451,28 @@ do $$ declare v uuid := (select val::uuid from t.vals where name='don'); begin
   perform public._admin_review_donation(v, false, 'Receipt not readable', 'dinkykongsupport@gmail.com');
   assert (select not is_online from public.driver_profiles where user_id = t.uid('drv')), 'rejected donation takes an expired driver offline';
   assert not public.is_online_driver(t.uid('drv')), 'and they cannot take bookings';
+  update public.driver_profiles set access_until = now() + interval '1 month' where user_id = t.uid('drv');
+end $$;
+
+-- First-month promo: a donation sent during the free month gives two months, once
+reset role;
+do $$ begin
+  update public.driver_profiles set access_until = now() + interval '20 days', free_until = now() + interval '20 days', promo_used = false, is_online = false where user_id = t.uid('drv');
+  delete from public.driver_donations where driver_id = t.uid('drv'); delete from public.rate_limits;
+end $$;
+set role authenticated; select t.login('drv');
+do $$ begin insert into t.vals values ('don', public.submit_driver_donation(50, 'gcash', 'PROMO00001', auth.uid() || '/p.webp')) on conflict (name) do update set val = excluded.val; end $$;
+reset role;
+do $$ begin
+  perform public._admin_review_donation((select val::uuid from t.vals where name='don'), true, null, 'dinkykongsupport@gmail.com');
+  assert (select promo_used and access_until > now() + interval '78 days' and access_until < now() + interval '83 days' from public.driver_profiles where user_id = t.uid('drv')), 'first-month donation gives two months on top of the free month';
+end $$;
+set role authenticated; select t.login('drv');
+do $$ begin insert into t.vals values ('don', public.submit_driver_donation(50, 'gcash', 'PROMO00002', auth.uid() || '/p2.webp')) on conflict (name) do update set val = excluded.val; end $$;
+reset role;
+do $$ begin
+  perform public._admin_review_donation((select val::uuid from t.vals where name='don'), true, null, 'dinkykongsupport@gmail.com');
+  assert (select months_granted = 1 from public.driver_donations where id = (select val::uuid from t.vals where name='don')), 'the promo works only once';
   update public.driver_profiles set access_until = now() + interval '1 month' where user_id = t.uid('drv');
 end $$;
 

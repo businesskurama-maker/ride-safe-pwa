@@ -1,6 +1,6 @@
 import type { LocationRow } from './types'
 
-export const APP_VERSION = '1.6.3'
+export const APP_VERSION = '1.7.0'
 
 export const initials = (name?: string | null) =>
   (name || '?').trim().split(/\s+/).slice(0, 2).map(w => w[0] ?? '').join('').toUpperCase() || '?'

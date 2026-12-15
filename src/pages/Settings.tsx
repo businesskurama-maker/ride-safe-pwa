@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import type { AppData } from '../data'
 import type { GeoShare } from '../hooks'
@@ -22,6 +22,9 @@ const ROLES: { id: Role; label: string; hint: string }[] = [
 type Tab = 'profile' | 'privacy' | 'app'
 
 export function Settings({ data, session, geo, onSignOut }: { data: AppData; session: Session; geo: GeoShare; onSignOut: () => void }) {
+  // Only decides whether the link is shown; the admin page checks the account again on the server.
+  const [isAdmin, setIsAdmin] = useState(false)
+  useEffect(() => { rpc<boolean>('am_i_admin').then(v => setIsAdmin(v === true)).catch(() => {}) }, [])
   const { busy, run } = useAction()
   const pwa = useInstallPrompt()
   const me = data.profile!
@@ -87,6 +90,7 @@ export function Settings({ data, session, geo, onSignOut }: { data: AppData; ses
             : <p className="muted">{pwa.isIos ? 'On iPhone: tap Share in Safari, then “Add to Home Screen”.' : 'Open your browser menu and choose “Install app” or “Add to Home screen”.'}</p>}
           <dl className="kv"><dt>Version</dt><dd>{APP_VERSION}</dd><dt>Created by</dt><dd>DinkyKong Suite</dd><dt>Maps</dt><dd>© OpenStreetMap · OpenFreeMap</dd><dt>Support</dt><dd>dinkykongsupport@gmail.com</dd></dl>
           <p className="fine"><a href="/privacy.html">Privacy Policy</a></p>
+          {isAdmin && <a className="btn ghost" href="/admin"><Icon name="shield" size={18} />RIDE-SAFE Admin page</a>}
           <button className="btn ghost danger" onClick={onSignOut}><Icon name="logout" size={18} />Sign out</button>
         </section>
       </div>

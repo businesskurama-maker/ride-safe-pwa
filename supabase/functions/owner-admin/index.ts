@@ -1,10 +1,11 @@
-// RIDE-SAFE: driver approvals for the DinkyKong admins page (https://dinkykong.pro/owner/).
-// The owner page signs in against the DinkyKong (scorer) Supabase project. This function checks that
-// sign-in with that project, then checks the email against public.app_admins before doing anything.
+// RIDE-SAFE admin tools: driver approvals, bans, reports and donation (payment) approvals.
+// Used by the RIDE-SAFE admin page (https://ride-safe.dinkykong.pro/admin) and by the older tab on
+// https://dinkykong.pro/owner/. The caller's sign-in is checked first with RIDE-SAFE itself (Google sign-in
+// only), then with the DinkyKong (scorer) project; either way the email must be in public.app_admins.
 // Driver documents are only ever exposed here, as short-lived signed links.
 import { createClient } from "npm:@supabase/supabase-js@2";
 
-const ORIGINS = new Set((Deno.env.get("OWNER_ALLOWED_ORIGINS") ?? "https://dinkykong.pro,https://www.dinkykong.pro")
+const ORIGINS = new Set((Deno.env.get("OWNER_ALLOWED_ORIGINS") ?? "https://ride-safe.dinkykong.pro,https://dinkykong.pro,https://www.dinkykong.pro")
   .split(",").map((s) => s.trim()).filter(Boolean));
 const reply = (body: object, status: number, origin: string | null) =>
   new Response(JSON.stringify(body), {
@@ -42,12 +43,25 @@ Deno.serve(async (req: Request) => {
 
   // 1. Who is calling? Ask the owner page's own auth server.
   const token = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
-  if (!token) return reply({ error: "Sign in on the DinkyKong admin page first." }, 401, origin);
-  const who = await fetch(`${ownerAuthUrl}/auth/v1/user`, { headers: { apikey: ownerAuthKey, authorization: `Bearer ${token}` } });
-  if (!who.ok) return reply({ error: "Your admin sign-in has expired. Sign in again." }, 401, origin);
-  const user = await who.json();
-  const email = String(user?.email ?? "").toLowerCase();
-  if (!email || !user?.email_confirmed_at) return reply({ error: "Not a RIDE-SAFE admin account." }, 403, origin);
+  if (!token) return reply({ error: "Sign in on the admin page first." }, 401, origin);
+  let email = "";
+  // a) A RIDE-SAFE sign-in. Only a Google identity whose email Google itself verified counts, so an account
+  //    made any other way with an admin's address is never accepted.
+  const own = await admin.auth.getUser(token);
+  if (own.data?.user) {
+    const mail = String(own.data.user.email ?? "").toLowerCase();
+    const google = (own.data.user.identities ?? []).some((i) => i.provider === "google"
+      && i.identity_data?.email_verified === true && String(i.identity_data?.email ?? "").toLowerCase() === mail);
+    if (!mail || !google) return reply({ error: "Not a RIDE-SAFE admin account." }, 403, origin);
+    email = mail;
+  } else {
+    // b) A sign-in from the DinkyKong owner page.
+    const who = await fetch(`${ownerAuthUrl}/auth/v1/user`, { headers: { apikey: ownerAuthKey, authorization: `Bearer ${token}` } });
+    if (!who.ok) return reply({ error: "Your admin sign-in has expired. Sign in again." }, 401, origin);
+    const user = await who.json();
+    email = String(user?.email ?? "").toLowerCase();
+    if (!email || !user?.email_confirmed_at) return reply({ error: "Not a RIDE-SAFE admin account." }, 403, origin);
+  }
   // 2. Is that email a RIDE-SAFE owner?
   const { data: isAdmin } = await admin.from("app_admins").select("email").eq("email", email).maybeSingle();
   if (!isAdmin) return reply({ error: "Not a RIDE-SAFE admin account." }, 403, origin);
@@ -61,10 +75,10 @@ Deno.serve(async (req: Request) => {
       await admin.rpc("_lift_expired_bans", { p_only: null });   // timed bans that have run out end here
       await admin.rpc("_expire_driver_access", { p_only: null });   // drivers whose month has ended go offline
       const { data: gifts, error: giftError } = await admin.from("driver_donations")
-        .select("id,driver_id,amount,method,reference,receipt_path,status,note,created_at,reviewed_at,reviewed_by").order("created_at", { ascending: false }).limit(100);
+        .select("id,driver_id,amount,method,reference,receipt_path,status,note,purpose,months_granted,credits_granted,created_at,reviewed_at,reviewed_by").order("created_at", { ascending: false }).limit(100);
       if (giftError) throw giftError;
       const { data: drivers, error } = await admin.from("driver_profiles")
-        .select("user_id,status,vehicle_type,trike_police_number,vehicle_desc,phone,license_path,selfie_license_path,selfie_trike_path,submitted_at,reviewed_at,reviewed_by,rejection_reason,suspended_until,ban_permanent,access_until,rating_avg,rating_count,is_online")
+        .select("user_id,status,vehicle_type,trike_police_number,vehicle_desc,phone,license_path,selfie_license_path,selfie_trike_path,submitted_at,reviewed_at,reviewed_by,rejection_reason,suspended_until,ban_permanent,access_until,free_until,promo_used,bargain_credits,rating_avg,rating_count,is_online")
         .neq("status", "draft").order("submitted_at", { ascending: false }).limit(200);
       if (error) throw error;
       const { data: reports, error: reportError } = await admin.from("driver_reports")
@@ -84,7 +98,7 @@ Deno.serve(async (req: Request) => {
         out.push({
           user_id: d.user_id, full_name: name(d.user_id), avatar_url: people?.find((p) => p.id === d.user_id)?.avatar_url ?? null, status: d.status, vehicle_type: d.vehicle_type, trike_police_number: d.trike_police_number,
           vehicle_desc: d.vehicle_desc, phone: d.phone, submitted_at: d.submitted_at, reviewed_at: d.reviewed_at,
-          reviewed_by: d.reviewed_by, rejection_reason: d.rejection_reason, suspended_until: d.suspended_until, ban_permanent: d.ban_permanent, access_until: d.access_until, rating_avg: d.rating_avg, rating_count: d.rating_count,
+          reviewed_by: d.reviewed_by, rejection_reason: d.rejection_reason, suspended_until: d.suspended_until, ban_permanent: d.ban_permanent, access_until: d.access_until, free_until: d.free_until, promo_used: d.promo_used, bargain_credits: d.bargain_credits, rating_avg: d.rating_avg, rating_count: d.rating_count,
           is_online: d.is_online,
           license_url: showDocs ? await sign(d.license_path) : null,
           selfie_license_url: showDocs ? await sign(d.selfie_license_path) : null,
@@ -100,7 +114,13 @@ Deno.serve(async (req: Request) => {
         // Receipt photos are opened (10-minute link) only while a donation is waiting for a decision.
         donations: await Promise.all((gifts ?? []).map(async (g) => ({
           id: g.id, driver_id: g.driver_id, driver_name: name(g.driver_id), amount: g.amount, method: g.method, reference: g.reference, status: g.status,
-          note: g.note, created_at: g.created_at, reviewed_at: g.reviewed_at, reviewed_by: g.reviewed_by,
+          note: g.note, purpose: g.purpose, months_granted: g.months_granted, credits_granted: g.credits_granted,
+          // What approving will give: 50 bargain credits, or 1 month (2 if sent during the free first month, once).
+          gives: g.purpose === "bargain" ? "50 bargain credits" : (() => {
+            const d = (drivers ?? []).find((x) => x.user_id === g.driver_id);
+            return d && !d.promo_used && d.free_until && Date.parse(g.created_at) <= Date.parse(d.free_until) ? "2 months (first-month promo)" : "1 month";
+          })(),
+          created_at: g.created_at, reviewed_at: g.reviewed_at, reviewed_by: g.reviewed_by,
           receipt_url: g.status === "pending" ? await sign(g.receipt_path) : null,
         }))),
       }, 200, origin);

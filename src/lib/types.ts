@@ -22,9 +22,12 @@ export interface DriverProfile {
   rating_avg: number | null; rating_count: number; submitted_at: string | null
   suspended_until: string | null; ban_permanent: boolean
   access_until?: string | null          // end of the free month / last donated month (absent before the donations update)
+  free_until?: string | null; promo_used?: boolean; bargain_credits?: number      // absent before the bargain-offers update
   license_path: string | null; selfie_license_path: string | null; selfie_trike_path: string | null
 }
-export interface Donation { id: string; amount: number; method: 'instapay' | 'gcash' | 'gotyme'; reference: string; status: 'pending' | 'approved' | 'rejected'; note: string | null; created_at: string; reviewed_at: string | null }
+export interface Donation { id: string; amount: number; method: 'instapay' | 'gcash' | 'gotyme'; reference: string; status: 'pending' | 'approved' | 'rejected'; note: string | null; created_at: string; reviewed_at: string | null; purpose?: 'access' | 'bargain'; months_granted?: number | null; credits_granted?: number | null }
+/** A driver's one-time ask for a higher fare on a booking that is still open. */
+export interface Bargain { id: string; trip_id: string; driver_id: string; fare: number; status: 'pending' | 'approved' | 'declined'; used_credit: boolean; created_at: string }
 
 export interface DriverCard {
   user_id: string; full_name: string; avatar_url: string | null; vehicle_type: 'trike' | 'motorcycle'; trike_police_number: string | null
