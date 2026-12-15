@@ -221,7 +221,7 @@ export function DriverPage({ data, geo, now }: { data: AppData; geo: GeoShare; n
                 </ol>
                 {t.note && <p className="trip-note"><Icon name="info" size={14} />{t.note}</p>}
                 <footer className="offer-actions">
-                  <button className="btn ghost small" onClick={e => { e.stopPropagation(); setFocusId(t.id); setOpenId(t.id) }}><Icon name="chat" size={15} />Chat or ask a fare</button>
+                  {(direct || t.suggested_fare !== undefined) && <button className="btn ghost small" onClick={e => { e.stopPropagation(); setFocusId(t.id); setOpenId(t.id) }}><Icon name="chat" size={15} />Chat or ask a fare</button>}
                   <button className="btn primary small" disabled={busy} onClick={e => { e.stopPropagation(); accept(t.id) }}><Icon name="check" size={15} />Accept{t.fare != null ? ` ${peso(t.fare)}` : ''}</button>
                 </footer>
               </article>

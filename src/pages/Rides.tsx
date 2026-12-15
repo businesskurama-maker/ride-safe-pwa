@@ -103,11 +103,18 @@ export function Rides({ data, geo, now }: { data: AppData; geo: GeoShare; now: n
     e.preventDefault()
     if (!from || !dest) return
     const ok = await run(async () => {
-      await rpc('create_booking', {
+      const args = {
         p_driver: chosen?.user_id ?? null, p_pickup_lat: from.lat, p_pickup_lng: from.lng, p_pickup_label: pickup ? pickName.trim() || pickup.label : from.label,
         p_dest_lat: dest.lat, p_dest_lng: dest.lng, p_dest_label: destName.trim() || dest.label || 'Pinned place',
         p_fare: fare ? Number(fare) : suggested ? suggested.amount : null, p_suggested: suggested ? suggested.amount : null, p_note: [luggage ? 'With luggage' : '', note.trim()].filter(Boolean).join(' · ') || null,
-      })
+      }
+      try { await rpc('create_booking', args) }
+      catch (err) {
+        // A database that has not had the bargaining update yet does not know p_suggested: book without it.
+        if (!/p_suggested|find the function|schema cache/i.test((err as Error).message)) throw err
+        const { p_suggested: _unused, ...old } = args; void _unused
+        await rpc('create_booking', old)
+      }
       await data.reload()
     }, chosen ? `Offer sent to ${chosen.full_name}` : 'Booking posted to verified drivers')
     if (ok) { setDriverId(null); setNote(''); setFare(''); setLuggage(false); setDest(null); setDestName(''); setPickup(null); setPickName('') }

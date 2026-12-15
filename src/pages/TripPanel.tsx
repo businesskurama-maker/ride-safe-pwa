@@ -36,7 +36,9 @@ export function TripPanel({ trip, data, view, line, onBack }: { trip: Trip; data
   const end = useRef<HTMLDivElement>(null)
   const open = ['requested', 'accepted', 'in_progress'].includes(trip.status)
   // Chat is open before a driver is assigned too, so a driver can ask about the booking before accepting it.
-  const canChat = open && view !== 'family'
+  // (The database update that allows this adds trips.suggested_fare; until it is applied the old rule holds.)
+  const preChat = trip.suggested_fare !== undefined
+  const canChat = open && view !== 'family' && (!!trip.driver_id || preChat)
   const offer = view === 'driver' && trip.status === 'requested'          // the driver is still deciding
   const cap = driverFareCap(trip.suggested_fare)
   const base = trip.fare ?? trip.suggested_fare ?? null
