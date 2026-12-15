@@ -19,8 +19,8 @@ export function Preview() {
   const [selected, setSelected] = useState<string | null>(null)
   // Sample A and B pins, draggable like the ones in the booking screen.
   const [stops, setStops] = useState<MapPin[]>([
-    { id: 'pickup', kind: 'pickup', lat: SAMPLE[0].lat + 0.0022, lng: SAMPLE[0].lng - 0.002, label: 'Pickup', draggable: true },
-    { id: 'dest', kind: 'dest', lat: SAMPLE[0].lat - 0.002, lng: SAMPLE[0].lng + 0.003, label: 'Destination', draggable: true }])
+    { id: 'pickup', kind: 'pickup', lat: SAMPLE[0].lat + 0.006, lng: SAMPLE[0].lng - 0.006, label: 'Pickup', draggable: true },
+    { id: 'dest', kind: 'dest', lat: SAMPLE[0].lat - 0.006, lng: SAMPLE[0].lng + 0.007, label: 'Destination', draggable: true }])
   return (
     <div className="preview">
       <div className="banner install"><b>Interface preview.</b>&nbsp;These six pins are sample data, not real people or real locations.<a className="btn primary small" href="/">Open RIDE-SAFE</a></div>

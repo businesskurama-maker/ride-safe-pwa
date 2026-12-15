@@ -315,7 +315,8 @@ label.btn { flex-direction: row; cursor: pointer; }
 .btn.big { min-height: 50px; font-size: 1rem; border-radius: 14px; }
 
 /* A / B stop pins on the map (teardrop; draggable while booking) */
-.stop-pin { display: flex; flex-direction: column; align-items: center; pointer-events: auto; }
+/* Above the people pins: the pickup pin usually sits on the rider's own position and must stay grabbable. */
+.stop-pin { display: flex; flex-direction: column; align-items: center; pointer-events: auto; z-index: 6; }
 .stop-pin i { width: 34px; height: 34px; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); background: var(--blue); border: 2.5px solid #06121C; box-shadow: 0 4px 10px rgba(0, 0, 0, .55); display: grid; place-items: center; margin-bottom: 7px; }
 .stop-pin.dest i { background: var(--orange); } .stop-pin b { transform: rotate(45deg); font: 700 14px Poppins, sans-serif; color: #04263A; }
 .stop-label { margin-bottom: 4px; max-width: 150px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: rgba(5, 11, 18, .92); color: var(--text); font: 600 10.5px Poppins, sans-serif; padding: 3px 8px; border-radius: 8px; border: 1px solid var(--line-soft); }
