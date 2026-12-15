@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { ShareButton } from '../components/Share'
 import { MapView, type MapPerson, type MapPin } from '../components/MapView'
 import { useNow } from '../hooks'
 
@@ -23,7 +24,7 @@ export function Preview() {
     { id: 'dest', kind: 'dest', lat: SAMPLE[0].lat - 0.006, lng: SAMPLE[0].lng + 0.007, label: 'Destination', draggable: true }])
   return (
     <div className="preview">
-      <div className="banner install"><b>Interface preview.</b>&nbsp;These six pins are sample data, not real people or real locations.<a className="btn primary small" href="/">Open RIDE-SAFE</a></div>
+      <div className="banner install"><ShareButton className="in-preview" /><b>Interface preview.</b>&nbsp;These six pins are sample data, not real people or real locations.<a className="btn primary small" href="/">Open RIDE-SAFE</a></div>
       <div className="preview-map"><MapView people={SAMPLE} pins={stops} onPinDrag={(id, lat, lng) => setStops(list => list.map(p => (p.id === id ? { ...p, lat, lng, label: `${p.kind === 'pickup' ? 'Pickup' : 'Destination'} moved` } : p)))} selectedId={selected} onSelect={setSelected} now={now} title="Sample map" emptyHint="" /></div>
     </div>
   )

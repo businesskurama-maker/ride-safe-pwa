@@ -359,7 +359,7 @@ label.btn { flex-direction: row; cursor: pointer; }
 
 /* ── v1.6: share QR, donations, resizable sheet ── */
 .qr-btn { width: 40px; height: 40px; flex: none; display: grid; place-items: center; border-radius: 11px; border: 1.5px solid var(--line); background: var(--surface); color: var(--blue); }
-.qr-btn:hover { border-color: var(--blue); } .qr-btn.in-topbar { display: none; } .brand { position: relative; } .qr-btn.in-brand { position: absolute; top: 0; left: 0; z-index: 2; }
+.qr-btn:hover { border-color: var(--blue); } .qr-btn.in-preview { display: grid !important; width: 34px; height: 34px; } .qr-btn.in-topbar { display: none; } .brand { position: relative; } .qr-btn.in-brand { position: absolute; top: 0; left: 0; z-index: 2; }
 .share-card-qr { display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; } .share-card-qr .qr { border-radius: 16px; max-width: 100%; height: auto; } .share-card-qr b { font-size: 1.05rem; margin-top: 4px; }
 .share-card-qr code { font: 600 .9rem Poppins, sans-serif; color: var(--blue); background: var(--bg); border: 1px solid var(--line-soft); border-radius: 10px; padding: 6px 12px; } .share-card-qr .row { width: 100%; margin-top: 4px; } .share-card-qr .row .btn { flex: 1; }
 .access { display: flex; align-items: center; gap: 8px; font-size: .78rem; color: var(--muted); padding: 8px 12px; border-radius: 12px; border: 1px solid var(--line-soft); background: var(--surface); min-width: 0; } .access span { flex: 1; min-width: 0; } .access svg { flex: none; color: var(--green); }
