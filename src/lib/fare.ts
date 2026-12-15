@@ -4,6 +4,8 @@ export const FARE = {
   city: { base: 10, includedKm: 0.16, firstKmRate: 49, afterKmRate: 11 },   // ₱10 covers 0.16 km; then ₱49/km up to 1 km, ₱11/km after
   intercity: { base: 50, includedKm: 1, perKm: 14 },                        // ₱50 covers 1 km; then ₱14/km (one way)
   luggage: 20,
+  // RIDE-SAFE is priced a little below the reference rates above: this share is taken off the computed fare.
+  discount: 0.10,
   // Rough Tacloban City limits (south-west and north-east corners). A trip with one end outside is "intercity".
   cityBox: { minLat: 11.165, maxLat: 11.345, minLng: 124.93, maxLng: 125.07 },
 }
@@ -25,5 +27,7 @@ export function suggestFare(distanceM: number, from: { lat: number; lng: number 
     amount = c.base + Math.max(0, km - c.includedKm) * c.perKm
   }
   if (luggage) amount += FARE.luggage
-  return { amount: Math.round(amount), kind, km }
+  // Rounded down so the suggestion is never above the reference fare; at least 1 peso cheaper once the fare is 10 or more.
+  const cheaper = Math.floor(amount * (1 - FARE.discount))
+  return { amount: Math.max(1, Math.min(cheaper, Math.round(amount) - (amount >= 10 ? 1 : 0))), kind, km }
 }
