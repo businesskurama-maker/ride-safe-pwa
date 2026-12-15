@@ -20,7 +20,7 @@ const STATUS_TEXT: Record<Trip['status'], string> = {
 const DRIVER_QUICK = ['On my way', 'I am at the pickup point', 'Arriving in 2 minutes', 'Please wait, heavy traffic', 'I cannot find you, please wave', 'OK po', 'Please confirm the fare']
 const DRIVER_ASK = ['Where exactly is the pickup?', 'How many passengers?', 'Any luggage?', 'I can be there in 5 minutes', 'Can you add a little to the fare?']
 const RIDER_QUICK = ['I am at the pickup point', 'Coming, please wait', 'Where are you now?', 'OK po', 'Please hurry', 'Thank you!']
-const REASONS = ['Unsafe driving', 'Overcharging', 'Rude or threatening behaviour', 'Did not follow the route', 'Not the verified driver', 'Other']
+const REASONS = ['Lost or left belongings', 'Arrived late', 'Unsafe driving', 'Overcharging', 'Rude or threatening behaviour', 'Did not follow the route', 'Not the verified driver', 'Other']
 
 /** One booking: status, people, fare agreed in chat, booking chat and the actions allowed for this viewer. */
 export function TripPanel({ trip, data, view, line, onBack }: { trip: Trip; data: AppData; view: 'rider' | 'driver' | 'family'; line?: RouteLine | null; onBack?: () => void }) {
@@ -36,6 +36,9 @@ export function TripPanel({ trip, data, view, line, onBack }: { trip: Trip; data
   const [reporting, setReporting] = useState(false); const [reason, setReason] = useState(REASONS[0]); const [details, setDetails] = useState('')
   const end = useRef<HTMLDivElement>(null)
   const open = ['requested', 'accepted', 'in_progress'].includes(trip.status)
+  // The rider rates the ride, and so can a parent of the rider (the parent's rating needs the database records update).
+  const canRate = view === 'rider' || (view === 'family' && me.role === 'parent' && data.drivers.some(d => d.safe_rides !== undefined))
+  const hm = (ts: string | null) => (ts ? clock(ts) : null)
   // Chat is open before a driver is assigned too, so a driver can ask about the booking before accepting it.
   // (The database update that allows this adds trips.suggested_fare; until it is applied the old rule holds.)
   const preChat = trip.suggested_fare !== undefined
@@ -72,9 +75,9 @@ export function TripPanel({ trip, data, view, line, onBack }: { trip: Trip; data
   useEffect(() => { const list = end.current?.parentElement; if (list) list.scrollTop = list.scrollHeight }, [messages.length])
 
   useEffect(() => {
-    if (trip.status !== 'completed' || view !== 'rider') return
+    if (trip.status !== 'completed' || !canRate) return
     supabase.from('driver_ratings').select('trip_id').eq('trip_id', trip.id).maybeSingle().then(({ data: row }) => setRated(!!row))
-  }, [trip.id, trip.status, view])
+  }, [trip.id, trip.status, canRate])
 
   const act = (fn: string, ok?: string, args: Record<string, unknown> = {}) => run(async () => { await rpc(fn, { p_trip: trip.id, ...args }); await data.reload() }, ok)
   async function sendMessage() {
@@ -120,6 +123,7 @@ export function TripPanel({ trip, data, view, line, onBack }: { trip: Trip; data
         <span className="dot b">B</span><span className="tr-name">{trip.dest_label}</span>{leg && <span className="tr-leg">{leg}</span>}
       </div>
       {trip.note && <p className="trip-note"><Icon name="info" size={14} />{trip.note}</p>}
+      {!open && trip.accepted_at && <p className="trip-times"><Icon name="clock" size={14} />Booked {hm(trip.created_at)} · accepted {hm(trip.accepted_at)}{trip.started_at ? ` · picked up ${hm(trip.started_at)}` : ''}{trip.ended_at ? ` · ${trip.status === 'completed' ? 'arrived' : 'ended'} ${hm(trip.ended_at)}` : ''}</p>}
 
       {canFare && !offer && trip.fare != null && !trip.fare_confirmed && !fareMine && <button className="btn primary small" disabled={busy} onClick={() => act('confirm_trip_fare', 'Fare agreed')}><Icon name="check" size={15} />Agree to {peso(trip.fare)}</button>}
       {offer && data.bargains !== null && riderFare != null && <div className="bargain">
@@ -157,14 +161,22 @@ export function TripPanel({ trip, data, view, line, onBack }: { trip: Trip; data
         {view === 'driver' && trip.status === 'in_progress' && <button className="btn primary" disabled={busy} onClick={() => act('complete_trip', 'Ride finished')}><Icon name="check" size={18} />Finish ride</button>}
         {view !== 'family' && ['requested', 'accepted'].includes(trip.status) && !(view === 'driver' && trip.status === 'requested') &&
           <button className="btn ghost danger" disabled={busy} onClick={() => act('cancel_trip', 'Booking cancelled')}>Cancel</button>}
-        {view !== 'driver' && !!trip.driver_id && <button className="icon-btn" aria-label="Report driver" title="Report driver" onClick={() => setReporting(true)}><Icon name="flag" size={17} /></button>}
+        {view !== 'driver' && !!trip.driver_id && (open
+          ? <button className="icon-btn" aria-label="Report driver" title="Report driver" onClick={() => setReporting(true)}><Icon name="flag" size={17} /></button>
+          : <button className="btn ghost small" onClick={() => setReporting(true)}><Icon name="flag" size={15} />Report a concern</button>)}
       </div>
 
       {(canChat || messages.length > 0) && <div className="trip-chat">
-        {messages.length > 0 && <div className="trip-chat-list">
-          {messages.map(m => <div key={m.id} className={`mini-bubble ${m.sender_id === me.id ? 'mine' : ''}`}>{m.sender_id !== me.id && (waiting || offer) && <b>{nameOf(m.sender_id).split(' ')[0]}</b>}<span>{m.body}</span><time>{clock(m.created_at)}</time></div>)}
+        <div className="chat-head"><Icon name="chat" size={15} />
+          <b>{view === 'family' ? 'Ride chat' : waiting ? 'Chat with drivers' : `Chat with ${(view === 'driver' ? rider?.full_name : driver?.full_name)?.split(' ')[0] ?? (view === 'driver' ? 'your rider' : 'your driver')}`}</b>
+          <small>{canChat ? 'Seen only by the rider, the driver and the rider\'s family' : 'Chat closed'}</small></div>
+        <div className="trip-chat-list">
+          {!messages.length && <p className="chat-empty">No messages yet. Tap a quick message or type below.</p>}
+          {messages.map((m, i) => { const mine = m.sender_id === me.id, first = i === 0 || messages[i - 1].sender_id !== m.sender_id; return (
+            <div key={m.id} className={`mini-bubble ${mine ? 'mine' : ''} ${first ? 'first' : ''}`}>
+              {!mine && first && <b>{nameOf(m.sender_id).split(' ')[0]}</b>}<span>{m.body}</span><time>{clock(m.created_at)}</time></div>) })}
           <div ref={end} />
-        </div>}
+        </div>
         {canChat && <>
           <div className="quick-row" role="group" aria-label="Quick messages">
             {(offer ? DRIVER_ASK : view === 'driver' ? DRIVER_QUICK : RIDER_QUICK).map(q => <button type="button" key={q} onClick={() => send(q)}>{q}</button>)}
@@ -176,8 +188,8 @@ export function TripPanel({ trip, data, view, line, onBack }: { trip: Trip; data
         </>}
       </div>}
 
-      {view === 'rider' && trip.status === 'completed' && rated === false && <div className="rate-box">
-        <b>How was your ride with {driver?.full_name ?? 'the driver'}?</b>
+      {canRate && trip.status === 'completed' && rated === false && <div className="rate-box">
+        <b>{view === 'rider' ? 'How was your ride' : `How was ${rider?.full_name?.split(' ')[0] ?? 'the'}'s ride`} with {driver?.full_name ?? 'the driver'}?</b>
         <div className="stars" role="radiogroup" aria-label="Rating">
           {[1, 2, 3, 4, 5].map(n => <button key={n} type="button" role="radio" aria-checked={stars === n} aria-label={`${n} star${n > 1 ? 's' : ''}`} className={n <= stars ? 'on' : ''} onClick={() => setStars(n)}><Icon name="star" size={26} fill={n <= stars} /></button>)}
         </div>
@@ -188,7 +200,7 @@ export function TripPanel({ trip, data, view, line, onBack }: { trip: Trip; data
         </div>
       </div>}
 
-      {reporting && <Modal title="Report this driver" onClose={() => setReporting(false)}>
+      {reporting && <Modal title="Report a concern about this ride" onClose={() => setReporting(false)}>
         <p className="muted">Reports go privately to the DinkyKong admins for review. This does not contact police. In an emergency call 911.</p>
         <label>Reason<select value={reason} onChange={e => setReason(e.target.value)}>{REASONS.map(r => <option key={r}>{r}</option>)}</select></label>
         <label>What happened? (optional)<textarea rows={4} maxLength={1000} value={details} onChange={e => setDetails(e.target.value)} /></label>

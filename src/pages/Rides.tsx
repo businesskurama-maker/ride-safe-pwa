@@ -3,7 +3,7 @@ import type { AppData } from '../data'
 import type { GeoShare } from '../hooks'
 import { rpc, supabase } from '../lib/supabase'
 import { ACTIVE_TRIP, type DriverCard, type SavedPlace } from '../lib/types'
-import { distanceM, fmtDistance } from '../lib/util'
+import { distanceM, fmtDistance, NEAR_M } from '../lib/util'
 import { PIN, pinKindForRole, vehicleName } from '../lib/roles'
 import { tripEnds, useRoute } from '../lib/route'
 import { usePlaceSearch, type PlaceHit } from '../lib/places'
@@ -50,7 +50,8 @@ export function Rides({ data, geo, now }: { data: AppData; geo: GeoShare; now: n
   const [dest, setDest] = useState<Point | null>(null)
   const [destName, setDestName] = useState(''); const [pickName, setPickName] = useState('')
   const [fare, setFare] = useState(''); const [note, setNote] = useState(''); const [luggage, setLuggage] = useState(false)
-  const [tab, setTab] = useState<'book' | 'drivers'>('book')
+  const [tab, setTab] = useState<'book' | 'drivers' | 'records'>('book')
+  const [recordId, setRecordId] = useState<string | null>(null)
   const [viewId, setViewId] = useState<string | null>(null); const [saving, setSaving] = useState(false)
   const viewing = data.drivers.find(d => d.user_id === viewId)
 
@@ -69,11 +70,17 @@ export function Rides({ data, geo, now }: { data: AppData; geo: GeoShare; now: n
   const from: Point | null = pickup ?? (here && !pickName.trim() ? { label: 'My current location', lat: here.lat, lng: here.lng } : null)
   const drivers = useMemo(() => [...data.drivers]
     .map(d => ({ d, dist: from && d.latitude != null && d.longitude != null ? distanceM(from, { lat: d.latitude, lng: d.longitude }) : null }))
-    .sort((a, b) => Number(b.d.is_trusted) - Number(a.d.is_trusted) || Number(b.d.is_online) - Number(a.d.is_online) || (a.dist ?? 1e12) - (b.dist ?? 1e12)),
+    .map(x => ({ ...x, near: x.dist != null && x.dist <= NEAR_M }))
+    .filter(x => x.near || x.d.is_trusted)                     // only drivers within 3 km, plus saved trusted drivers
+    .sort((a, b) => Number(b.near) - Number(a.near) || Number(b.d.is_trusted) - Number(a.d.is_trusted) || Number(b.d.is_online) - Number(a.d.is_online) || (a.dist ?? 1e12) - (b.dist ?? 1e12)),
     [data.drivers, from?.lat, from?.lng])
+  const isNear = (id?: string | null) => drivers.some(x => x.d.user_id === id && x.near)
+  // The ride record: finished rides of mine and (for a family) of everyone in the circle, with the driver of each.
+  const records = data.trips.filter(t => !!t.driver_id && (t.status === 'completed' || (t.status === 'cancelled' && !!t.accepted_at)))
+  const record = records.find(t => t.id === recordId)
   const chosen: DriverCard | undefined = data.drivers.find(d => d.user_id === driverId)
-  const onlineCount = data.drivers.filter(d => d.is_online && !d.busy).length
-  useEffect(() => { if (driverId && !chosen) setDriverId(null) }, [driverId, chosen])
+  const onlineCount = drivers.filter(x => x.near && x.d.is_online && !x.d.busy).length
+  useEffect(() => { if (driverId && (!chosen || !isNear(driverId))) setDriverId(null) })
 
   const ends = active ? tripEnds(active, data) : { from: from && dest ? from : null, to: dest, leg: 'preview' as const }
   const line = useRoute(ends.from, ends.to)
@@ -128,12 +135,12 @@ export function Rides({ data, geo, now }: { data: AppData; geo: GeoShare; now: n
   const toggleTrust = (d: DriverCard) => run(async () => { await rpc('set_trusted_driver', { p_driver: d.user_id, p_trusted: !d.is_trusted }); await data.reload() }, d.is_trusted ? 'Removed from trusted drivers' : 'Saved as a trusted driver')
 
   const map = (
-    <MapView people={mapPeople(data, now, { drivers: !active })} pins={pins} now={now}
+    <MapView people={mapPeople(data, now, { drivers: !active, near: from ?? (here ? { lat: here.lat, lng: here.lng } : null) })} pins={pins} now={now}
       route={line ? { coords: line.coords, color: ends.leg === 'pickup' ? '#19B5FE' : '#FF8A1F', dashed: !line.road || ends.leg === 'preview' } : null}
       selectedId={active ? active.driver_id : driverId}
       onSelect={id => { if (data.drivers.some(d => d.user_id === id)) setViewId(id) }}
       onMapTap={active ? undefined : onMapTap} onPinDrag={active ? undefined : onPinDrag}
-      title={active ? 'Your ride' : !from ? 'Tap the map to set PICKUP' : dest ? `${onlineCount} verified driver${onlineCount === 1 ? '' : 's'} free` : 'Tap the map to set your DESTINATION'}
+      title={active ? 'Your ride' : !from ? 'Tap the map to set PICKUP' : dest ? `${onlineCount} verified driver${onlineCount === 1 ? '' : 's'} within 3 km` : 'Tap the map to set your DESTINATION'}
       emptyHint="Allow location to see yourself and nearby verified drivers." />
   )
 
@@ -147,6 +154,7 @@ export function Rides({ data, geo, now }: { data: AppData; geo: GeoShare; now: n
         <div className="seg tabs">
           <button className={tab === 'book' ? 'on' : ''} onClick={() => setTab('book')}>Booking</button>
           <button className={tab === 'drivers' ? 'on' : ''} onClick={() => setTab('drivers')}>Drivers ({drivers.length})</button>
+          <button className={tab === 'records' ? 'on' : ''} onClick={() => { setTab('records'); setRecordId(null) }}>Records{records.length ? ` (${records.length})` : ''}</button>
         </div>
 
         {tab === 'book' && <form className="book" onSubmit={book}>
@@ -206,11 +214,25 @@ export function Rides({ data, geo, now }: { data: AppData; geo: GeoShare; now: n
           <button className="btn primary big" disabled={busy || !from || !dest || destName.trim().length < 2 || (!!chosen && (!chosen.is_online || chosen.busy))}>
             {chosen && !chosen.is_online ? 'Driver is offline' : chosen?.busy ? 'Driver is on another trip' : busy ? 'Sending…' : `${chosen ? 'Send offer' : 'Post booking'}${from && dest && (fare || suggested) ? ` · ${peso(Number(fare || suggested!.amount))}` : ''}`}
           </button>
-          <p className="fine">Cash fare. A driver can accept your offer or ask up to 10% above the suggested fare; you decide.{data.family ? ' Your family is told about this ride.' : ''}</p>
+          <p className="fine">Cash fare. A driver can accept your offer, or bargain once up to 15% above the suggested fare; you approve or decline.{data.family ? ' Your family is told about this ride.' : ''}</p>
         </form>}
 
+        {tab === 'records' && (record
+          ? <TripPanel trip={record} data={data} view={record.rider_id === me.id ? 'rider' : 'family'} onBack={() => setRecordId(null)} />
+          : <section className="card records">
+            {!records.length && <p className="muted">Finished rides appear here with the driver who took them{data.family ? ', for everyone in your family circle' : ''}. Open one to see the driver's details, call them about something left behind, rate the ride or report a concern.</p>}
+            {records.map(t => { const d = data.drivers.find(x => x.user_id === t.driver_id), who = data.people[t.rider_id]; return (
+              <button type="button" className="record" key={t.id} onClick={() => setRecordId(t.id)}>
+                <Avatar name={d?.full_name ?? data.people[t.driver_id!]?.full_name} url={d?.avatar_url ?? data.people[t.driver_id!]?.avatar_url} color={PIN[pinKindForRole('driver', d?.vehicle_type)].color} size={40} />
+                <span className="record-main"><b>{d?.full_name ?? data.people[t.driver_id!]?.full_name ?? 'Driver'}{d?.trike_police_number ? ` · ${d.trike_police_number}` : ''}</b>
+                  <small>{t.rider_id === me.id ? 'You' : who?.full_name ?? 'Family member'} → {t.dest_label}</small>
+                  <small>{new Date(t.started_at ?? t.created_at).toLocaleString('en-PH', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}{t.fare != null ? ` · ${peso(t.fare)}` : ''}</small></span>
+                <span className={`pill ${t.status === 'completed' ? 'live' : 'off'}`}><i />{t.status === 'completed' ? 'Arrived' : 'Cancelled'}</span>
+              </button>) })}
+          </section>)}
+
         {tab === 'drivers' && <section className="card">
-          {!drivers.length && <p className="muted">No verified drivers are online right now. You can still post a booking; drivers see it when they go online.</p>}
+          {!drivers.length && <p className="muted">{from ? 'No verified drivers within 3 km right now. You can still post a booking; drivers nearby see it when they go online.' : 'Set your pickup point, or allow location, to see verified drivers within 3 km.'}</p>}
           <div className="member-list">
             {drivers.map(({ d, dist }) => (
               <div key={d.user_id} className={`member-row as-div ${driverId === d.user_id ? 'on' : ''}`}>
@@ -218,7 +240,7 @@ export function Rides({ data, geo, now }: { data: AppData; geo: GeoShare; now: n
                   <Avatar name={d.full_name} url={d.avatar_url} color={PIN[pinKindForRole('driver', d.vehicle_type)].color} size={36} />
                   <span className="member-main"><b>{d.full_name}</b>
                     <small>{vehicleName(d.vehicle_type)} · {d.trike_police_number ?? '—'} · {d.rating_count ? `★ ${Number(d.rating_avg).toFixed(1)}` : 'New'}{dist != null ? ` · ${fmtDistance(dist)}` : ''}</small></span>
-                  <span className={`pill ${d.busy ? 'recent' : d.is_online ? 'live' : 'off'}`}><i />{d.busy ? 'Busy' : d.is_online ? 'Free' : 'Offline'}</span>
+                  <span className={`pill ${d.busy ? 'recent' : d.is_online ? 'live' : 'off'}`}><i />{d.busy ? 'Busy' : d.is_online ? (isNear(d.user_id) ? 'Free' : 'Far') : 'Offline'}</span>
                 </button>
                 <button className={`icon-btn star ${d.is_trusted ? 'on' : ''}`} disabled={busy} aria-pressed={d.is_trusted} aria-label={d.is_trusted ? `Remove ${d.full_name} from trusted drivers` : `Save ${d.full_name} as a trusted driver`} onClick={() => toggleTrust(d)}><Icon name="star" size={17} fill={d.is_trusted} /></button>
               </div>
@@ -228,8 +250,8 @@ export function Rides({ data, geo, now }: { data: AppData; geo: GeoShare; now: n
         </section>}
       </>}
       {viewing && <DriverModal driver={viewing} onClose={() => setViewId(null)}>
-        {!active && <button className="btn primary" disabled={!viewing.is_online || viewing.busy} onClick={() => { setDriverId(viewing.user_id); setTab('book'); setViewId(null) }}>
-          {viewing.busy ? 'On another trip' : viewing.is_online ? 'Send my booking to this driver' : 'Driver is offline'}</button>}
+        {!active && <button className="btn primary" disabled={!viewing.is_online || viewing.busy || !isNear(viewing.user_id)} onClick={() => { setDriverId(viewing.user_id); setTab('book'); setViewId(null) }}>
+          {viewing.busy ? 'On another trip' : !viewing.is_online ? 'Driver is offline' : isNear(viewing.user_id) ? 'Send my booking to this driver' : from ? 'More than 3 km from your pickup' : 'Set your pickup first'}</button>}
         <button className="btn ghost" disabled={busy} onClick={() => toggleTrust(viewing)}><Icon name="star" size={16} fill={viewing.is_trusted} />{viewing.is_trusted ? 'Remove from trusted drivers' : 'Save as trusted driver'}</button>
       </DriverModal>}
     </MapPage>

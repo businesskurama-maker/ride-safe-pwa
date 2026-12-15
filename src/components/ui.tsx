@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import type { AppData } from '../data'
 import type { GeoShare } from '../hooks'
-import { distanceM, locState, STATE_LABEL, type LocState } from '../lib/util'
+import { distanceM, locState, NEAR_M, STATE_LABEL, type LocState } from '../lib/util'
 import { PIN, pinKindForRelation, pinKindForRole, vehicleNoLabel, type PinKind } from '../lib/roles'
 import { ACTIVE_TRIP, RELATION_LABEL, type Member } from '../lib/types'
 import type { MapPerson } from './MapView'
@@ -148,7 +148,7 @@ export function circlePeople(data: AppData, now: number): CirclePerson[] {
 }
 
 /** Everyone this user may see on the map right now, de-duplicated. */
-export function mapPeople(data: AppData, now: number, opts: { drivers: boolean }): MapPerson[] {
+export function mapPeople(data: AppData, now: number, opts: { drivers: boolean; near?: { lat: number; lng: number } | null }): MapPerson[] {
   const out = new Map<string, MapPerson>()
   const me = data.profile!
   const locOf = (id: string) => data.locations.find(l => l.user_id === id && l.sharing && l.latitude != null && l.longitude != null)
@@ -167,7 +167,9 @@ export function mapPeople(data: AppData, now: number, opts: { drivers: boolean }
     if (r && t.driver_id === me.id) add({ id: r.id, name: r.full_name, subtitle: 'Your rider', avatarUrl: r.avatar_url, kind: pinKindForRole(r.role) })
   }
   if (me.role === 'driver') add({ id: me.id, name: me.full_name, subtitle: 'You', avatarUrl: me.avatar_url, kind: pinKindForRole('driver', data.driverProfile?.vehicle_type) })
-  if (opts.drivers) for (const d of data.drivers) if (d.is_online)
+  // Free drivers are shown only within 3 km of the rider (their pickup point or own position).
+  const close = (d: DriverCard) => !!opts.near && d.latitude != null && d.longitude != null && distanceM(opts.near, { lat: d.latitude, lng: d.longitude }) <= NEAR_M
+  if (opts.drivers) for (const d of data.drivers) if (d.is_online && close(d))
     add({ id: d.user_id, name: d.full_name, subtitle: `Verified driver · ${vehicleNoLabel(d.vehicle_type).toLowerCase()} ${d.trike_police_number ?? 'n/a'}${d.busy ? ' · on a trip' : ''}`, avatarUrl: d.avatar_url, kind: pinKindForRole('driver', d.vehicle_type) })
   // Once the fare is agreed and rider and driver are together, they travel as one pin: the driver's pin with
   // the rider's photo on it. It follows the driver's position; tapping it opens the driver's details.
@@ -194,12 +196,15 @@ export function DriverModal({ driver, onClose, children }: { driver: DriverCard;
         <ZoomAvatar name={driver.full_name} url={driver.avatar_url} color={color} size={136} />
         <h3>{driver.full_name}<span className="verified"><Icon name="shield" size={14} />Verified</span></h3>
         <span className={`pill ${driver.busy ? 'recent' : driver.is_online ? 'live' : 'off'}`}><i />{driver.busy ? 'On a trip' : driver.is_online ? 'Available now' : 'Offline'}</span>
+        <div className="driver-stats">
+          <div><b>{driver.safe_rides ?? '—'}</b><small>safe ride{driver.safe_rides === 1 ? '' : 's'} delivered</small></div>
+          <div><b>{driver.rating_count ? `★ ${Number(driver.rating_avg).toFixed(1)}` : 'New'}</b><small>{driver.rating_count ? `${driver.rating_count} rating${driver.rating_count === 1 ? '' : 's'}` : 'no ratings yet'}</small></div>
+        </div>
         <dl className="kv">
           <dt>Vehicle</dt><dd>{vehicleName(driver.vehicle_type)}</dd>
           <dt>{vehicleNoLabel(driver.vehicle_type)}</dt><dd><b>{driver.trike_police_number ?? '—'}</b></dd>
           <dt>Colour / description</dt><dd>{driver.vehicle_desc || '—'}</dd>
           <dt>Contact number</dt><dd>{tel ? <a href={`tel:${tel}`}>{driver.phone}</a> : '—'}</dd>
-          <dt>Rating</dt><dd>{driver.rating_count ? `★ ${Number(driver.rating_avg).toFixed(1)} (${driver.rating_count} ride${driver.rating_count === 1 ? '' : 's'})` : 'New driver'}</dd>
         </dl>
         {tel && <a className="btn ghost" href={`tel:${tel}`}><Icon name="phone" size={17} />Call driver</a>}
         {children}

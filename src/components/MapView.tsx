@@ -82,6 +82,7 @@ export function MapView({ people, pins = [], route = null, selectedId, onSelect,
   const tapRef = useRef(onMapTap); tapRef.current = onMapTap
   const dragRef = useRef(onPinDrag); dragRef.current = onPinDrag
   const dragging = useRef<string | null>(null)
+  const glides = useRef(new Map<string, number>())
   const selectRef = useRef(onSelect); selectRef.current = onSelect
   const dataRef = useRef({ people, pins, selectedId, route }); dataRef.current = { people, pins, selectedId, route }
   const [ready, setReady] = useState(false)
@@ -162,10 +163,28 @@ export function MapView({ people, pins = [], route = null, selectedId, onSelect,
       const acc: unknown[] = [], links: unknown[] = [], real: unknown[] = []
       // Markers are kept and moved, not rebuilt: rebuilding every pin on each GPS update was a main cause of lag.
       const keep = new Set<string>()
+      // A person's pin slides to each new GPS position instead of jumping, so a ride looks like continuous movement.
+      const glide = (id: string, marker: maplibregl.Marker, to: [number, number]) => {
+        const from = marker.getLngLat(), dx = to[0] - from.lng, dy = to[1] - from.lat, far = Math.abs(dx) + Math.abs(dy)
+        cancelAnimationFrame(glides.current.get(id) ?? 0)
+        if (far < 1e-7) return
+        if (far > 0.01 || document.hidden || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) { marker.setLngLat(to); return }
+        const t0 = performance.now()
+        const step = (t: number) => {
+          const k = Math.min(1, (t - t0) / 1200), e = k * (2 - k)
+          marker.setLngLat([from.lng + dx * e, from.lat + dy * e])
+          if (k < 1) glides.current.set(id, requestAnimationFrame(step))
+        }
+        glides.current.set(id, requestAnimationFrame(step))
+      }
       const place = (id: string, key: string, lngLat: [number, number], anchor: 'center' | 'bottom', build: () => HTMLElement, drag?: (lat: number, lng: number) => void) => {
         keep.add(id)
         const old = markers.current.get(id)
-        if (old && old.key === key) { if (dragging.current !== id) old.marker.setLngLat(lngLat); return }
+        if (old && old.key === key) {
+          if (dragging.current === id) return
+          if (id.startsWith('pin:')) old.marker.setLngLat(lngLat); else glide(id, old.marker, lngLat)      // people glide to their new position
+          return
+        }
         old?.marker.remove()
         const marker = new maplibregl.Marker({ element: build(), anchor, draggable: !!drag }).setLngLat(lngLat).addTo(map)
         if (drag) {

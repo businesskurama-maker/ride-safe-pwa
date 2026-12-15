@@ -473,3 +473,23 @@ label.btn { flex-direction: row; cursor: pointer; }
 .adm .tag.verified { color: var(--green); border-color: var(--green); } .adm .tag.suspended, .adm .tag.rejected, .adm .tag.open { color: var(--orange); border-color: var(--orange); }
 .adm-table { padding: 14px; overflow-x: auto; } .adm-table h3 { margin: 0 0 8px; font-size: .95rem; } .adm-table table { width: 100%; border-collapse: collapse; font-size: .8rem; min-width: 560px; } .adm-table th { text-align: left; color: var(--muted); font-weight: 600; font-size: .72rem; padding: 6px 8px; border-bottom: 1px solid var(--line); } .adm-table td { padding: 7px 8px; border-bottom: 1px solid var(--line-soft); vertical-align: top; } .adm-table td small { display: block; color: var(--muted); font-size: .68rem; } .adm-table td.approved { color: var(--green); } .adm-table td.rejected { color: var(--orange); }
 @media (max-width: 640px) { .adm-pay, .adm-driver { flex-direction: column; } .adm-pay > .adm-doc img { width: 100%; height: auto; max-height: 320px; object-fit: contain; } .adm-pay > .adm-doc { align-self: stretch; } .adm-doc img, .adm-doc.none { width: 96px; height: 96px; } }
+
+/* v1.8: booking chat redesign, ride records, driver stats */
+.trip-chat { gap: 0; border: 1px solid var(--line-soft); border-radius: 16px; background: var(--bg); overflow: hidden; }
+.chat-head { display: flex; align-items: center; gap: 8px; padding: 9px 12px; border-bottom: 1px solid var(--line-soft); background: var(--surface); min-width: 0; }
+.chat-head svg { color: var(--blue); flex: none; } .chat-head b { font-size: .86rem; flex: none; } .chat-head small { color: var(--muted); font-size: .68rem; margin-left: auto; text-align: right; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trip-chat .trip-chat-list { max-height: 210px; min-height: 64px; padding: 10px 12px; gap: 3px; overflow-y: auto; scrollbar-width: thin; }
+.chat-empty { margin: auto; color: var(--muted); font-size: .78rem; text-align: center; padding: 8px 0; }
+.trip-chat .mini-bubble { flex-direction: column; align-items: stretch; gap: 1px; max-width: 82%; padding: 7px 11px 5px; border-radius: 6px 16px 16px 6px; background: var(--surface-2); font-size: .88rem; line-height: 1.35; }
+.trip-chat .mini-bubble.first { margin-top: 7px; border-top-left-radius: 16px; } .trip-chat .mini-bubble:first-child { margin-top: 0; }
+.trip-chat .mini-bubble.mine { align-self: flex-end; background: var(--blue); color: #04121d; border-radius: 16px 6px 6px 16px; } .trip-chat .mini-bubble.mine.first { border-top-right-radius: 16px; }
+.trip-chat .mini-bubble > b { font-size: .68rem; color: var(--orange); } .trip-chat .mini-bubble span { overflow-wrap: anywhere; white-space: pre-wrap; }
+.trip-chat .mini-bubble time { align-self: flex-end; font-size: .62rem; opacity: .7; } .trip-chat .mini-bubble.mine time { color: #04121d; }
+.trip-chat .quick-row { padding: 8px 12px 0; border-top: 1px solid var(--line-soft); }
+.trip-chat .composer { padding: 8px 10px 10px; gap: 8px; align-items: center; } .trip-chat .composer input { border-radius: 999px; padding: 10px 14px; background: var(--surface); min-width: 0; } .trip-chat .composer .btn.icon { border-radius: 50%; width: 42px; min-height: 42px; flex: none; }
+.trip-times { display: flex; gap: 6px; align-items: flex-start; margin: 0; color: var(--muted); font-size: .76rem; line-height: 1.4; } .trip-times svg { flex: none; margin-top: 2px; }
+.records { display: flex; flex-direction: column; gap: 6px; padding: 8px; }
+.record { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 14px; border: 1px solid var(--line-soft); background: var(--bg); color: var(--text); text-align: left; width: 100%; cursor: pointer; min-width: 0; } .record:hover { border-color: var(--blue); }
+.record-main { flex: 1; min-width: 0; display: flex; flex-direction: column; } .record-main b { font-size: .86rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .record-main small { color: var(--muted); font-size: .72rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .record .pill { flex: none; }
+.driver-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; width: 100%; } .driver-stats > div { display: flex; flex-direction: column; align-items: center; padding: 10px 6px; border-radius: 14px; background: var(--bg); border: 1px solid var(--line-soft); } .driver-stats b { font-size: 1.35rem; color: var(--green); line-height: 1.1; } .driver-stats > div:last-child b { color: var(--yellow); } .driver-stats small { color: var(--muted); font-size: .7rem; text-align: center; }
+@media (max-width: 720px) { .trip-chat .trip-chat-list { max-height: 150px; } .chat-head small { display: none; } }

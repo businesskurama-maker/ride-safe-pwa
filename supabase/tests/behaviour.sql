@@ -242,6 +242,15 @@ do $$ begin
   assert (select count(*) from public.driver_reports) = 0, 'driver cannot read reports';
   perform public.set_driver_online(false);
 end $$;
+-- the rider's parent can rate too; a sibling cannot
+select t.login('sis');
+do $$ begin assert t.fails(format($q$select public.rate_driver(%L,1)$q$, (select val from t.vals where name='trip'))), 'a sibling cannot rate the ride'; end $$;
+select t.login('pa');
+do $$ declare v uuid := (select val::uuid from t.vals where name='trip'); begin
+  perform public.rate_driver(v, 3, 'Arrived late');
+  assert t.fails(format($q$select public.rate_driver(%L,5)$q$, v)), 'the parent rates once';
+  assert (select safe_rides = 1 and rating_count = 2 and rating_avg = 4 from public.list_drivers() where user_id = t.uid('drv')), 'safe rides and both ratings shown on the driver card';
+end $$;
 select t.login('pa');
 do $$ begin
   assert (select trike_police_number from public.list_drivers() where not is_online) = 'T-123', 'family still sees the trike number of a recent ride after the driver goes offline';

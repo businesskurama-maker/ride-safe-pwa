@@ -1,6 +1,6 @@
 import type { LocationRow } from './types'
 
-export const APP_VERSION = '1.7.0'
+export const APP_VERSION = '1.8.0'
 
 export const initials = (name?: string | null) =>
   (name || '?').trim().split(/\s+/).slice(0, 2).map(w => w[0] ?? '').join('').toUpperCase() || '?'
@@ -51,5 +51,7 @@ export const escapeHtml = (text: unknown) =>
 /** Throttle helper for GPS writes: true when enough time has passed since the last send. */
 export const shouldPublish = (lastSentAt: number, now: number, minGapMs = 5000) => now - lastSentAt >= minGapMs
 
+/** Riders and drivers only see each other on the map, and only get each other's bookings, within this distance. */
+export const NEAR_M = 3000
 export const peso = (n: number | null | undefined) => (n == null ? '—' : `₱${Number(n).toFixed(Number(n) % 1 ? 2 : 0)}`)
 export const clock = (ts: string) => new Date(ts).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' })

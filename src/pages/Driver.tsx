@@ -4,7 +4,7 @@ import type { GeoShare } from '../hooks'
 import { blobToDataUrl, resizeImage, rpc, supabase } from '../lib/supabase'
 import { vehicleName, vehicleNoLabel } from '../lib/roles'
 import { tripEnds, useRoute } from '../lib/route'
-import { distanceM, fmtDistance, peso, timeAgo } from '../lib/util'
+import { distanceM, fmtDistance, NEAR_M, peso, timeAgo } from '../lib/util'
 import { Avatar } from '../components/Avatar'
 import { Icon } from '../components/Icons'
 import { MapView, type MapPin } from '../components/MapView'
@@ -170,6 +170,7 @@ export function DriverPage({ data, geo, now }: { data: AppData; geo: GeoShare; n
   const offers = data.trips
     .filter(t => t.status === 'requested' && t.rider_id !== me.id && (t.driver_id === me.id || t.driver_id === null) && now - new Date(t.created_at).getTime() < 20 * 60_000)
     .map(t => ({ t, dist: here ? distanceM({ lat: here.lat, lng: here.lng }, { lat: t.pickup_lat, lng: t.pickup_lng }) : null }))
+    .filter(o => o.t.driver_id === me.id || (o.dist != null && o.dist <= NEAR_M))          // only bookings whose pickup is within 3 km
     .sort((a, b) => Number(b.t.driver_id === me.id) - Number(a.t.driver_id === me.id) || (a.dist ?? 1e12) - (b.dist ?? 1e12))
   const focus = current ?? offers.find(o => o.t.id === focusId)?.t ?? offers[0]?.t
   const ends = tripEnds(focus, data)
@@ -229,7 +230,7 @@ export function DriverPage({ data, geo, now }: { data: AppData; geo: GeoShare; n
 
       {!current && !opened && dp.is_online && <>
         {!offers.length && <div className="empty-state"><Icon name="clock" size={26} /><b>No bookings right now</b>
-          <small>New bookings and fare offers from passengers, children and parents appear here. Keep this screen open.</small></div>}
+          <small>{here ? 'Bookings with a pickup within 3 km of you appear here. Keep this screen open.' : 'Waiting for your location. Bookings within 3 km appear once your position is known.'}</small></div>}
         <div className="offer-list">
           {offers.map(({ t, dist }) => {
             const rider = data.people[t.rider_id], direct = t.driver_id === me.id

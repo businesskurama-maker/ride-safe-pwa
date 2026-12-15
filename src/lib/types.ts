@@ -32,7 +32,7 @@ export interface Bargain { id: string; trip_id: string; driver_id: string; fare:
 export interface DriverCard {
   user_id: string; full_name: string; avatar_url: string | null; vehicle_type: 'trike' | 'motorcycle'; trike_police_number: string | null
   vehicle_desc: string | null; phone: string | null; rating_avg: number | null; rating_count: number
-  is_online: boolean; is_trusted: boolean; busy: boolean
+  is_online: boolean; is_trusted: boolean; busy: boolean; safe_rides?: number      // completed rides (absent before the records update)
   latitude: number | null; longitude: number | null; accuracy_m: number | null; updated_at: string | null
 }
 export type TripStatus = 'requested' | 'accepted' | 'in_progress' | 'completed' | 'declined' | 'cancelled' | 'expired'
