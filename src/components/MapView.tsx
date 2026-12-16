@@ -65,8 +65,17 @@ function pinElement(p: MapPerson, selected: boolean): HTMLDivElement {
   el.style.setProperty('--c', c.color); el.style.setProperty('--d', c.dark)
   el.setAttribute('role', 'button'); el.setAttribute('tabindex', '0'); el.setAttribute('aria-label', p.pair ? `${p.name}, driver, riding with ${p.pair.name}` : `${p.name}, ${c.label.toLowerCase()}`)
   const face = p.avatarUrl ? `<img src="${escapeHtml(p.avatarUrl)}" alt="" referrerpolicy="no-referrer">` : `<span>${escapeHtml(p.label ?? initials(p.name))}</span>`
+  const trikeAt = () => { const h = p.heading; return trikeSrc(h == null ? 'se' : trikeView(h < 180, h < 90 || h > 270)) }
+  if (p.pair && p.kind === 'trike') {
+    // A passenger riding a trike: the trike itself, with the passenger's photo riding on it.
+    const mate = p.pair.avatarUrl ? `<img src="${escapeHtml(p.pair.avatarUrl)}" alt="" referrerpolicy="no-referrer">` : `<span>${escapeHtml(initials(p.pair.name))}</span>`
+    el.className = `rpin trike-pin riding ${p.state} ${selected ? 'selected' : ''}`
+    el.innerHTML = `<div class="trike-body"><img class="trike-img" src="${trikeAt()}" alt="" draggable="false"><div class="trike-rider">${mate}</div><i class="rpin-dot"></i></div>` +
+      `<div class="trike-label"><b>${escapeHtml(p.pair.name.split(' ')[0])} on board</b></div>`
+    return el
+  }
   if (p.pair) {
-    // Rider and driver travelling together: one capsule with both photos side by side.
+    // Rider and a motorcycle driver travelling together: one capsule with both photos side by side.
     const mate = p.pair.avatarUrl ? `<img src="${escapeHtml(p.pair.avatarUrl)}" alt="" referrerpolicy="no-referrer">` : `<span>${escapeHtml(initials(p.pair.name))}</span>`
     el.className = `rpin ride-pin ${p.state} ${selected ? 'selected' : ''}`
     el.innerHTML =
@@ -76,10 +85,8 @@ function pinElement(p: MapPerson, selected: boolean): HTMLDivElement {
     return el
   }
   if (p.kind === 'trike') {
-    const h = p.heading
-    const view = h == null ? 'se' : trikeView(h < 180, h < 90 || h > 270)
     el.className = `rpin trike-pin ${p.state} ${selected ? 'selected' : ''}`
-    el.innerHTML = `<div class="trike-body"><img class="trike-img" src="${trikeSrc(view)}" alt="" draggable="false"><i class="rpin-dot"></i></div><div class="rpin-base"></div>`
+    el.innerHTML = `<div class="trike-body"><img class="trike-img" src="${trikeAt()}" alt="" draggable="false"><i class="rpin-dot"></i></div><div class="rpin-base"></div>`
     return el
   }
   el.innerHTML =
