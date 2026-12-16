@@ -513,3 +513,12 @@ label.btn { flex-direction: row; cursor: pointer; }
 @keyframes intro-go { to { stroke-dashoffset: 0; } }
 @keyframes intro-arrive { 0% { transform: scale(1); } 50% { transform: scale(1.45); } 100% { transform: scale(1.15); } }
 @keyframes intro-fade { from { opacity: 0; } to { opacity: 1; } }
+
+/* v1.10: trike drivers are shown as a trike that faces its direction of travel */
+.rpin.trike-pin { width: 74px; height: 70px; }
+.trike-body { position: relative; width: 74px; height: 57px; display: grid; place-items: end center; }
+.trike-img { width: 74px; height: auto; display: block; filter: drop-shadow(0 4px 5px rgba(0, 0, 0, .55)); user-select: none; -webkit-user-drag: none; pointer-events: none; }
+.trike-body .rpin-dot { right: 2px; top: 0; }
+.rpin.trike-pin .rpin-base { margin-top: -4px; width: 30px; }
+.rpin.trike-pin.selected .trike-img { filter: drop-shadow(0 0 3px var(--yellow)) drop-shadow(0 0 7px var(--yellow)); }
+.rpin.trike-pin.stale .trike-img { filter: grayscale(.8) drop-shadow(0 4px 5px rgba(0, 0, 0, .55)); }

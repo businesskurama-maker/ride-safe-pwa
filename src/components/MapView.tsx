@@ -14,6 +14,7 @@ export interface MapPerson {
   label?: string            // fixed text when there is no photo, e.g. "P" for the parent
   avatarUrl?: string | null
   lat: number; lng: number; accuracy: number | null; updatedAt: string | null
+  heading?: number | null   // GPS direction of travel in degrees, when the phone reports one
   state: LocState
   pair?: { name: string; avatarUrl?: string | null }   // rider travelling with this driver: both are shown as one pin
   noInfo?: boolean          // the page shows its own details window for this pin (drivers)
@@ -47,6 +48,16 @@ function circlePolygon(lat: number, lng: number, radius: number, color: string) 
   return { type: 'Feature', properties: { color }, geometry: { type: 'Polygon', coordinates: [ring] } }
 }
 
+// Trike drivers are drawn as a small trike that faces the way it is moving. Views that exist as artwork are
+// listed here; a direction without its own view falls back to the nearest one (add 'ne' / 'nw' when the back
+// views are drawn and saved as /icons/trike-ne.png and /icons/trike-nw.png).
+const TRIKE_VIEWS = new Set(['se', 'sw'])
+function trikeView(east: boolean, north: boolean): string {
+  const want = (north ? 'n' : 's') + (east ? 'e' : 'w')
+  return TRIKE_VIEWS.has(want) ? want : 's' + (east ? 'e' : 'w')
+}
+const trikeSrc = (view: string) => `/icons/trike-${view}.png`
+
 function pinElement(p: MapPerson, selected: boolean): HTMLDivElement {
   const el = document.createElement('div')
   const c = PIN[p.kind]
@@ -62,6 +73,13 @@ function pinElement(p: MapPerson, selected: boolean): HTMLDivElement {
       `<div class="ride-cap"><div class="ride-face">${face}</div><div class="ride-face mate">${mate}</div><i class="rpin-dot"></i></div>` +
       `<div class="ride-label"><svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">${PIN_GLYPH[p.kind]}</svg><b>On a ride</b></div>` +
       `<div class="ride-tail"></div><div class="rpin-base"></div>`
+    return el
+  }
+  if (p.kind === 'trike') {
+    const h = p.heading
+    const view = h == null ? 'se' : trikeView(h < 180, h < 90 || h > 270)
+    el.className = `rpin trike-pin ${p.state} ${selected ? 'selected' : ''}`
+    el.innerHTML = `<div class="trike-body"><img class="trike-img" src="${trikeSrc(view)}" alt="" draggable="false"><i class="rpin-dot"></i></div><div class="rpin-base"></div>`
     return el
   }
   el.innerHTML =
@@ -168,6 +186,8 @@ export function MapView({ people, pins = [], route = null, selectedId, onSelect,
         const from = marker.getLngLat(), dx = to[0] - from.lng, dy = to[1] - from.lat, far = Math.abs(dx) + Math.abs(dy)
         cancelAnimationFrame(glides.current.get(id) ?? 0)
         if (far < 1e-7) return
+        // A trike turns to face the way it is travelling (ignoring GPS jitter of a few metres).
+        if (far > 4e-5) { const img = marker.getElement().querySelector<HTMLImageElement>('.trike-img'); const src = trikeSrc(trikeView(dx >= 0, dy > 0)); if (img && !img.src.endsWith(src) && Math.abs(dx) > 1.5e-5) img.src = src }
         if (far > 0.01 || document.hidden || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) { marker.setLngLat(to); return }
         const t0 = performance.now()
         const step = (t: number) => {

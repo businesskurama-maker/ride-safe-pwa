@@ -154,7 +154,7 @@ export function mapPeople(data: AppData, now: number, opts: { drivers: boolean; 
   const locOf = (id: string) => data.locations.find(l => l.user_id === id && l.sharing && l.latitude != null && l.longitude != null)
   const add = (p: Omit<MapPerson, 'lat' | 'lng' | 'accuracy' | 'updatedAt' | 'state'>) => {
     const loc = locOf(p.id); if (!loc || out.has(p.id)) return
-    out.set(p.id, { ...p, lat: loc.latitude!, lng: loc.longitude!, accuracy: loc.accuracy_m, updatedAt: loc.updated_at, state: locState(loc, now) })
+    out.set(p.id, { ...p, lat: loc.latitude!, lng: loc.longitude!, accuracy: loc.accuracy_m, heading: loc.heading, updatedAt: loc.updated_at, state: locState(loc, now) })
   }
   const driverKind = (id: string): PinKind => pinKindForRole('driver', data.drivers.find(d => d.user_id === id)?.vehicle_type)
   for (const c of circlePeople(data, now))
