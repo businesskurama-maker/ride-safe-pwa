@@ -535,3 +535,10 @@ label.btn { flex-direction: row; cursor: pointer; }
 .rpin.trike-pin.riding .rpin-dot { right: 4px; top: 16px; }
 .trike-label { margin-top: 1px; padding: 1px 7px; border-radius: 999px; background: var(--green); color: #04121d; font-size: .58rem; line-height: 1.5; white-space: nowrap; box-shadow: 0 2px 5px rgba(0, 0, 0, .5); max-width: 96px; overflow: hidden; text-overflow: ellipsis; }
 .rpin.trike-pin.riding.selected .trike-rider { border-color: var(--yellow); }
+
+/* v1.12: motorcycle pin, Download App */
+.rpin.trike-pin.moto .trike-img { width: 46px; } .rpin.trike-pin.moto.riding .trike-img { width: 50px; }
+.sidebar nav .install-nav { margin-top: 6px; color: var(--green); }
+.install-help { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; } .install-help img { border-radius: 18px; }
+.install-help ol { text-align: left; margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 8px; font-size: .92rem; line-height: 1.45; align-self: stretch; } .install-help p { margin: 0; }
+.share-card-qr .btn.wide { align-self: stretch; }

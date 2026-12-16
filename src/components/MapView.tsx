@@ -56,7 +56,9 @@ function trikeView(east: boolean, north: boolean): string {
   const want = (north ? 'n' : 's') + (east ? 'e' : 'w')
   return TRIKE_VIEWS.has(want) ? want : 's' + (east ? 'e' : 'w')
 }
-const trikeSrc = (view: string) => `/icons/trike-${view}.png`
+// Trike drivers use the trike artwork; single-motorcycle drivers use a drawn motorcycle. Both face left or right.
+const trikeSrc = (view: string, kind: string = 'trike') => (kind === 'motor' ? `/icons/moto-${view}.svg` : `/icons/trike-${view}.png`)
+const isVehicle = (kind: string) => kind === 'trike' || kind === 'motor'
 
 function pinElement(p: MapPerson, selected: boolean): HTMLDivElement {
   const el = document.createElement('div')
@@ -65,12 +67,13 @@ function pinElement(p: MapPerson, selected: boolean): HTMLDivElement {
   el.style.setProperty('--c', c.color); el.style.setProperty('--d', c.dark)
   el.setAttribute('role', 'button'); el.setAttribute('tabindex', '0'); el.setAttribute('aria-label', p.pair ? `${p.name}, driver, riding with ${p.pair.name}` : `${p.name}, ${c.label.toLowerCase()}`)
   const face = p.avatarUrl ? `<img src="${escapeHtml(p.avatarUrl)}" alt="" referrerpolicy="no-referrer">` : `<span>${escapeHtml(p.label ?? initials(p.name))}</span>`
-  const trikeAt = () => { const h = p.heading; return trikeSrc(h == null ? 'se' : trikeView(h < 180, h < 90 || h > 270)) }
-  if (p.pair && p.kind === 'trike') {
+  const trikeAt = () => { const h = p.heading; return trikeSrc(h == null ? 'se' : trikeView(h < 180, h < 90 || h > 270), p.kind) }
+  const veh = p.kind === 'motor' ? 'moto' : ''
+  if (p.pair && isVehicle(p.kind)) {
     // A passenger riding a trike: the trike itself, with the passenger's photo riding on it.
     const mate = p.pair.avatarUrl ? `<img src="${escapeHtml(p.pair.avatarUrl)}" alt="" referrerpolicy="no-referrer">` : `<span>${escapeHtml(initials(p.pair.name))}</span>`
-    el.className = `rpin trike-pin riding ${p.state} ${selected ? 'selected' : ''}`
-    el.innerHTML = `<div class="trike-body"><img class="trike-img" src="${trikeAt()}" alt="" draggable="false"><div class="trike-rider">${mate}</div><i class="rpin-dot"></i></div>` +
+    el.className = `rpin trike-pin riding ${veh} ${p.state} ${selected ? 'selected' : ''}`
+    el.innerHTML = `<div class="trike-body"><img class="trike-img" data-kind="${p.kind}" src="${trikeAt()}" alt="" draggable="false"><div class="trike-rider">${mate}</div><i class="rpin-dot"></i></div>` +
       `<div class="trike-label"><b>${escapeHtml(p.pair.name.split(' ')[0])} on board</b></div>`
     return el
   }
@@ -84,9 +87,9 @@ function pinElement(p: MapPerson, selected: boolean): HTMLDivElement {
       `<div class="ride-tail"></div><div class="rpin-base"></div>`
     return el
   }
-  if (p.kind === 'trike') {
-    el.className = `rpin trike-pin ${p.state} ${selected ? 'selected' : ''}`
-    el.innerHTML = `<div class="trike-body"><img class="trike-img" src="${trikeAt()}" alt="" draggable="false"><i class="rpin-dot"></i></div><div class="rpin-base"></div>`
+  if (isVehicle(p.kind)) {
+    el.className = `rpin trike-pin ${veh} ${p.state} ${selected ? 'selected' : ''}`
+    el.innerHTML = `<div class="trike-body"><img class="trike-img" data-kind="${p.kind}" src="${trikeAt()}" alt="" draggable="false"><i class="rpin-dot"></i></div><div class="rpin-base"></div>`
     return el
   }
   el.innerHTML =
@@ -194,7 +197,7 @@ export function MapView({ people, pins = [], route = null, selectedId, onSelect,
         cancelAnimationFrame(glides.current.get(id) ?? 0)
         if (far < 1e-7) return
         // A trike turns to face the way it is travelling (ignoring GPS jitter of a few metres).
-        if (far > 4e-5) { const img = marker.getElement().querySelector<HTMLImageElement>('.trike-img'); const src = trikeSrc(trikeView(dx >= 0, dy > 0)); if (img && !img.src.endsWith(src) && Math.abs(dx) > 1.5e-5) img.src = src }
+        if (far > 4e-5) { const img = marker.getElement().querySelector<HTMLImageElement>('.trike-img'); const src = trikeSrc(trikeView(dx >= 0, dy > 0), img?.dataset.kind); if (img && !img.src.endsWith(src) && Math.abs(dx) > 1.5e-5) img.src = src }
         if (far > 0.01 || document.hidden || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) { marker.setLngLat(to); return }
         const t0 = performance.now()
         const step = (t: number) => {

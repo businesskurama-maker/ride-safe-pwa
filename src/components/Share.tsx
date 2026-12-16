@@ -3,6 +3,7 @@ import qrcode from 'qrcode-generator'
 import { SHARE_URL } from '../lib/pay'
 import { Icon } from './Icons'
 import { Modal, useToast } from './ui'
+import { InstallButton } from './Install'
 
 /** QR code drawn as an SVG (no image file, stays sharp at any size). */
 export function QrSvg({ text, size = 240 }: { text: string; size?: number }) {
@@ -39,6 +40,7 @@ export function ShareButton({ className = '', label }: { className?: string; lab
           <button className="btn ghost" onClick={copy}><Icon name="link" size={17} />Copy link</button>
           {'share' in navigator && <button className="btn primary" onClick={share}><Icon name="send" size={17} />Share</button>}
         </div>
+        <InstallButton className="btn ghost wide" label="Download App to this device" />
       </div>
     </Modal>}
   </>

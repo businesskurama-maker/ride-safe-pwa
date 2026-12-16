@@ -18,6 +18,7 @@ import { Rides } from './pages/Rides'
 import { Preview } from './pages/Preview'
 import { Admin } from './pages/Admin'
 import { Intro } from './components/Intro'
+import { InstallButton } from './components/Install'
 import { Settings } from './pages/Settings'
 
 type View = 'map' | 'family' | 'chat' | 'rides' | 'settings'
@@ -67,7 +68,8 @@ function Shell({ data, session }: { data: AppData; session: Session }) {
         <div className="brand"><img className="brand-full" src="/icons/logo.png" alt="RIDE-SAFE" /><img className="brand-mark" src="/icons/emblem.png" alt="RIDE-SAFE" /></div>
         <nav>{nav.map(n => <button key={n.id} className={view === n.id ? 'on' : ''} aria-current={view === n.id ? 'page' : undefined} onClick={() => go(n.id)}>
           <Icon name={n.icon} /><span>{n.label}</span>{n.badge && <i className="badge" aria-label="Active ride" />}</button>)}
-          <ShareButton className="share-nav" label="Share App" /></nav>
+          <ShareButton className="share-nav" label="Share App" />
+          <InstallButton className="share-nav install-nav" label="Download App" /></nav>
         <div className="sidebar-foot">
           <div className="me"><Avatar name={me.full_name} url={me.avatar_url} size={36} /><div><b>{me.full_name}</b><small>{me.role ? ROLE_LABEL[me.role] : ''}</small></div></div>
           <small className="credit">Created by DinkyKong Suite</small>
