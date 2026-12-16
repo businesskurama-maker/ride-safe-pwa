@@ -19,9 +19,11 @@ import { Preview } from './pages/Preview'
 import { Admin } from './pages/Admin'
 import { Intro } from './components/Intro'
 import { InstallButton } from './components/Install'
+import { ProfileButton } from './components/ProfileCard'
+import { Sales } from './pages/Sales'
 import { Settings } from './pages/Settings'
 
-type View = 'map' | 'family' | 'chat' | 'rides' | 'settings'
+type View = 'map' | 'family' | 'chat' | 'rides' | 'sales' | 'settings'
 const SHARE_PREF = 'ridesafe_share_on'
 
 const Splash = ({ text }: { text: string }) => <div className="splash"><img src="/icons/logo.png" alt="RIDE-SAFE" /><div className="spinner" /><p>{text}</p></div>
@@ -56,7 +58,7 @@ function Shell({ data, session }: { data: AppData; session: Session }) {
 
   const myActiveTrip = data.trips.some(t => ACTIVE_TRIP.includes(t.status) && (t.rider_id === me.id || t.driver_id === me.id))
   const nav: { id: View; label: string; icon: IconName; badge?: boolean }[] = isDriver
-    ? [{ id: 'rides', label: 'Drive', icon: 'trike', badge: myActiveTrip }, { id: 'settings', label: 'Settings', icon: 'settings' }]
+    ? [{ id: 'rides', label: 'Drive', icon: 'trike', badge: myActiveTrip }, { id: 'sales', label: 'Sales', icon: 'chart' }, { id: 'settings', label: 'Settings', icon: 'settings' }]
     : [{ id: 'map', label: 'Live Map', icon: 'map' }, { id: 'family', label: 'My Family', icon: 'family' }, { id: 'chat', label: 'Chat', icon: 'chat' },
        { id: 'rides', label: 'Rides', icon: 'trike', badge: myActiveTrip }, { id: 'settings', label: 'Settings', icon: 'settings' }]
   const title = nav.find(n => n.id === view)?.label ?? ''
@@ -71,7 +73,7 @@ function Shell({ data, session }: { data: AppData; session: Session }) {
           <ShareButton className="share-nav" label="Share App" />
           <InstallButton className="share-nav install-nav" label="Download App" /></nav>
         <div className="sidebar-foot">
-          <div className="me"><Avatar name={me.full_name} url={me.avatar_url} size={36} /><div><b>{me.full_name}</b><small>{me.role ? ROLE_LABEL[me.role] : ''}</small></div></div>
+          <ProfileButton data={data} onSignOut={signOut} onEdit={() => go('settings')} className="in-sidebar" />
           <small className="credit">Created by DinkyKong Suite</small>
         </div>
       </aside>
@@ -82,6 +84,7 @@ function Shell({ data, session }: { data: AppData; session: Session }) {
           <img className="topbar-mark" src="/icons/emblem.png" alt="RIDE-SAFE" />
           <h1>{title}</h1>
           <span className={`net ${online ? 'on' : 'off'}`}><Icon name={online ? 'shield' : 'wifiOff'} size={14} />{online ? 'Private' : 'Offline'}</span>
+          <ProfileButton data={data} onSignOut={signOut} onEdit={() => go('settings')} className="in-topbar" />
         </header>
 
         {!online && <div className="banner offline" role="status"><Icon name="wifiOff" size={16} />You are offline. Locations and messages may be delayed until the connection returns. Positions shown are the last ones received.</div>}
@@ -95,6 +98,7 @@ function Shell({ data, session }: { data: AppData; session: Session }) {
           {view === 'family' && <FamilyPage data={data} now={now} onLocate={id => { setSelectedId(id); setView('map') }} />}
           {view === 'chat' && <Chat data={data} online={online} />}
           {view === 'rides' && (isDriver ? <DriverPage data={data} geo={geo} now={now} /> : <Rides data={data} geo={geoForUi} now={now} />)}
+          {view === 'sales' && isDriver && <Sales data={data} />}
           {view === 'settings' && <Settings data={data} session={session} geo={geo} onSignOut={signOut} />}
         </main>
 

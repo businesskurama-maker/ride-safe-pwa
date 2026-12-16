@@ -242,6 +242,24 @@ do $$ begin
   assert (select count(*) from public.driver_reports) = 0, 'driver cannot read reports';
   perform public.set_driver_online(false);
 end $$;
+-- contact number on every profile; driver sales report
+select t.login('pa');
+do $$ begin
+  perform public.set_my_phone('0917 123 4567');
+  assert (select phone = '0917 123 4567' from public.profiles where id = auth.uid()), 'phone saved';
+  assert t.fails($q$select public.set_my_phone('call me')$q$), 'a phone must be a number';
+  perform public.set_my_phone('');
+  assert (select phone is null from public.profiles where id = auth.uid()), 'a non-driver can clear the number';
+  assert (public.driver_sales_report() ->> 'all_rides')::int = 0, 'a non-driver has no sales';
+end $$;
+select t.login('drv');
+do $$ declare r jsonb := public.driver_sales_report(); begin
+  assert (r ->> 'all_rides')::int = 1 and (r ->> 'all_total')::numeric = 30, 'sales report counts the completed ride and its fare';
+  assert (r -> 'days' -> 0 ->> 'rides')::int = 1 and (r -> 'days' -> 0 ->> 'day') = (r ->> 'today'), 'the ride is in today''s row';
+  assert t.fails($q$select public.set_my_phone('')$q$), 'a driver cannot clear the contact number';
+  perform public.set_my_phone('09181112222');
+  assert (select phone = '09181112222' from public.driver_profiles where user_id = auth.uid()), 'driver number kept in step';
+end $$;
 -- the rider's parent can rate too; a sibling cannot
 select t.login('sis');
 do $$ begin assert t.fails(format($q$select public.rate_driver(%L,1)$q$, (select val from t.vals where name='trip'))), 'a sibling cannot rate the ride'; end $$;

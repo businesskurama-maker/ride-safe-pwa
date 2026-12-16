@@ -4,6 +4,7 @@ export type Relation = 'parent' | 'son' | 'daughter' | 'sibling'
 export interface Profile {
   id: string; full_name: string; role: Role | null; avatar_url: string | null
   onboarded: boolean; managed: boolean; created_at: string
+  phone?: string | null      // contact number (absent before the profile update)
 }
 export interface Family { id: string; owner_id: string; name: string; created_at: string }
 export interface Member { user_id: string; relation: Relation; joined_at: string; profile?: Pick<Profile, 'id' | 'full_name' | 'avatar_url' | 'role'> }

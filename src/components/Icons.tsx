@@ -21,6 +21,7 @@ const paths: Record<string, ReactNode> = {
   logout: <path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10" />,
   star: <path d="m12 3 2.700 5.700 6.300.800-4.600 4.300 1.200 6.200L12 17l-5.600 3 1.200-6.200L3 9.500l6.300-.800L12 3Z" />,
   wifiOff: <><path d="M3 3l18 18M8.500 16a5 5 0 0 1 7 0M5 12.500a10 10 0 0 1 4-2.500M15 10a10 10 0 0 1 4 2.500M2 9a15 15 0 0 1 4.500-3M10.500 5a15 15 0 0 1 11.500 4" /><path d="M12 20h.010" /></>,
+  chart: <path d="M4 20h16M7 20v-6M12 20V6M17 20v-9" />,
   download: <path d="M12 4v11M7 11l5 5 5-5M5 20h14" />,
   camera: <><path d="M4 8h3l2-3h6l2 3h3v11H4V8Z" /><circle cx="12" cy="13" r="3.500" /></>,
   phone: <><rect x="7" y="2" width="10" height="20" rx="2" /><path d="M11 18h2" /></>,

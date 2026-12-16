@@ -552,3 +552,21 @@ label.btn { flex-direction: row; cursor: pointer; }
 /* v1.14: family and passenger pins are the same size as the driver pins */
 .rpin:not(.trike-pin):not(.ride-pin) { width: 52px; height: 66px; }
 .rpin:not(.trike-pin):not(.ride-pin) > * { zoom: .76; }
+
+/* v1.15: simple profile for everyone, driver sales report */
+.profile-btn { display: flex; align-items: center; gap: 10px; background: none; border: 0; color: var(--text); padding: 0; cursor: pointer; min-width: 0; text-align: left; border-radius: 999px; }
+.profile-btn .avatar { box-shadow: 0 0 0 2px var(--line); } .profile-btn:hover .avatar, .profile-btn:focus-visible .avatar { box-shadow: 0 0 0 2px var(--blue); }
+.profile-btn-text { display: flex; flex-direction: column; min-width: 0; } .profile-btn-text b { font-size: .86rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .profile-btn-text small { color: var(--muted); font-size: .72rem; }
+.profile-btn.in-topbar { flex: none; } .profile-btn.in-topbar .profile-btn-text { display: none; }
+.profile-btn.in-sidebar { width: 100%; padding: 6px; border-radius: 14px; } .profile-btn.in-sidebar:hover { background: var(--surface); }
+@media (min-width: 761px) { .profile-btn.in-topbar { display: none; } }
+.profile-card { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; } .profile-card form { display: flex; flex-direction: column; gap: 8px; align-self: stretch; text-align: left; } .profile-card > .btn { align-self: stretch; }
+.profile-name { font-size: 1.15rem; }
+.sales-page { display: flex; flex-direction: column; gap: 12px; overflow-y: auto; padding: 12px; max-width: 900px; width: 100%; margin: 0 auto; }
+.sales-kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; } .sales-kpis .card { padding: 12px 14px; gap: 2px; } .sales-kpis small { color: var(--muted); font-size: .74rem; } .sales-kpis b { font-size: 1.45rem; line-height: 1.15; } .sales-kpis span { color: var(--muted); font-size: .76rem; } .sales-kpis .hot { border-color: var(--green); } .sales-kpis .hot b { color: var(--green); }
+.sales-chart, .sales-days { padding: 14px; gap: 10px; } .sales-chart h3, .sales-days h3 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: .98rem; }
+.bars { display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; height: 150px; align-items: end; } .bar { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 4px; height: 100%; min-width: 0; }
+.bar i { width: 100%; max-width: 44px; border-radius: 8px 8px 3px 3px; background: var(--blue); opacity: .75; } .bar i.now { background: var(--green); opacity: 1; } .bar small { font-size: .62rem; color: var(--text); white-space: nowrap; } .bar span { font-size: .7rem; color: var(--muted); }
+.sales-days table { width: 100%; border-collapse: collapse; font-size: .86rem; } .sales-days th { text-align: left; color: var(--muted); font-weight: 600; font-size: .72rem; padding: 6px 4px; border-bottom: 1px solid var(--line); } .sales-days td { padding: 8px 4px; border-bottom: 1px solid var(--line-soft); } .sales-days th:not(:first-child), .sales-days td:not(:first-child) { text-align: right; } .sales-days td:last-child { font-weight: 700; }
+.sales-empty { align-items: center; text-align: center; gap: 8px; padding: 30px 16px; display: flex; flex-direction: column; }
+@media (max-width: 640px) { .sales-kpis { grid-template-columns: 1fr 1fr; } .sales-kpis b { font-size: 1.25rem; } .bars { height: 120px; gap: 5px; } }

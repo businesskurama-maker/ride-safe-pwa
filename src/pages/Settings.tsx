@@ -33,6 +33,9 @@ export function Settings({ data, session, geo, onSignOut }: { data: AppData; ses
   const [newRole, setNewRole] = useState<Role | null>(null)
   const myRelation = data.members.find(m => m.user_id === me.id)?.relation
   const dirty = name.trim() !== me.full_name || avatar !== me.avatar_url
+  const savedPhone = me.phone ?? data.driverProfile?.phone ?? ''
+  const [phone, setPhone] = useState(savedPhone)
+  const savePhone = () => run(async () => { await rpc('set_my_phone', { p_phone: phone.trim() }); await data.reload() }, 'Number saved')
   const save = (e: FormEvent) => { e.preventDefault(); run(async () => { await rpc('update_my_profile', { p_full_name: name.trim(), p_avatar_url: avatar }); await data.reload() }, 'Profile saved') }
 
   const onTrip = data.trips.some(t => ACTIVE_TRIP.includes(t.status) && (t.rider_id === me.id || t.driver_id === me.id))
@@ -50,6 +53,8 @@ export function Settings({ data, session, geo, onSignOut }: { data: AppData; ses
           <AvatarPicker name={name} value={avatar} onChange={setAvatar} />
           <label>Full name<input required minLength={2} maxLength={80} value={name} onChange={e => setName(e.target.value)} /></label>
           {dirty && <button className="btn primary" disabled={busy}>Save name and photo</button>}
+          <label>Mobile number<input type="tel" inputMode="tel" autoComplete="tel" maxLength={20} placeholder="e.g. 0917 123 4567" value={phone} onChange={e => setPhone(e.target.value)} /></label>
+          {phone.trim() !== savedPhone && <button type="button" className="btn primary" disabled={busy} onClick={savePhone}>Save number</button>}
 
           <span className="label">Role</span>
           {roleLock
