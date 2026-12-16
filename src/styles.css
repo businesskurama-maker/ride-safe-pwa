@@ -542,3 +542,9 @@ label.btn { flex-direction: row; cursor: pointer; }
 .install-help { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; } .install-help img { border-radius: 18px; }
 .install-help ol { text-align: left; margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 8px; font-size: .92rem; line-height: 1.45; align-self: stretch; } .install-help p { margin: 0; }
 .share-card-qr .btn.wide { align-self: stretch; }
+
+/* v1.13: illustrated motorcycle pin (taller than the trike, so its box is taller) */
+.rpin.trike-pin.moto { height: 68px; } .rpin.trike-pin.moto .trike-body { height: 59px; } .rpin.trike-pin.moto .trike-img { width: 50px; }
+.rpin.trike-pin.moto .rpin-base { margin-top: -2px; }
+.rpin.trike-pin.moto.riding { height: 104px; } .rpin.trike-pin.moto.riding .trike-body { height: 84px; } .rpin.trike-pin.moto.riding .trike-img { width: 54px; }
+.rpin.trike-pin.moto.riding .rpin-dot { top: 24px; }

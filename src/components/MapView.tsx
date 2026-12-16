@@ -56,8 +56,8 @@ function trikeView(east: boolean, north: boolean): string {
   const want = (north ? 'n' : 's') + (east ? 'e' : 'w')
   return TRIKE_VIEWS.has(want) ? want : 's' + (east ? 'e' : 'w')
 }
-// Trike drivers use the trike artwork; single-motorcycle drivers use a drawn motorcycle. Both face left or right.
-const trikeSrc = (view: string, kind: string = 'trike') => (kind === 'motor' ? `/icons/moto-${view}.svg` : `/icons/trike-${view}.png`)
+// Trike drivers use the trike artwork; single-motorcycle drivers use the motorcycle-and-rider artwork. Both face left or right.
+const trikeSrc = (view: string, kind: string = 'trike') => `/icons/${kind === 'motor' ? 'moto' : 'trike'}-${view}.png`
 const isVehicle = (kind: string) => kind === 'trike' || kind === 'motor'
 
 function pinElement(p: MapPerson, selected: boolean): HTMLDivElement {
