@@ -548,3 +548,7 @@ label.btn { flex-direction: row; cursor: pointer; }
 .rpin.trike-pin.moto .rpin-base { margin-top: -2px; }
 .rpin.trike-pin.moto.riding { height: 104px; } .rpin.trike-pin.moto.riding .trike-body { height: 84px; } .rpin.trike-pin.moto.riding .trike-img { width: 54px; }
 .rpin.trike-pin.moto.riding .rpin-dot { top: 24px; }
+
+/* v1.14: family and passenger pins are the same size as the driver pins */
+.rpin:not(.trike-pin):not(.ride-pin) { width: 52px; height: 66px; }
+.rpin:not(.trike-pin):not(.ride-pin) > * { zoom: .76; }
